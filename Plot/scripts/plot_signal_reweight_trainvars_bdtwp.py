@@ -24,6 +24,8 @@ from pathlib import Path
 
 import numpy as np
 import uproot
+sys.path.insert(0, "/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna/HZaMVA/scripts")
+from customid_feats import hcal_ea_rho  # noqa: E402
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -62,9 +64,18 @@ VARS = [
     ("param", None, 40, -0.01, 0.01, "(m_{a} - m_{a,hyp})/m_{ll#gamma#gamma}"),
     # low-mass BDT input (m_a = 1-3): sub-leading-photon sigma_E/E = energyErr / (pT cosh eta)
     ("pho2_relEerr", None, 55, 0.0, 0.55, "#sigma_{E}/E_{#gamma2}"),
+    # high-mass BDT inputs (m_a = 4-30, customid_feats.py): H/E, charged-hadron isolation / pT, HCAL isolation - EA x rho
+    ("pho1_hoe", "ALP_lead_photon_hoe_PUcorr", 25, 0.0, 0.05, "H/E_{#gamma1}"),
+    ("pho1_chiso", "ALP_lead_photon_chiso", 35, 0.0, 0.35, "I_{ch,#gamma1}/p_{T,#gamma1}"),
+    ("pho1_hcaliso", None, 48, -10.0, 2.0, "I_{HCAL,#gamma1}^{corr} [GeV]"),
+    ("pho2_hoe", "ALP_sublead_photon_hoe_PUcorr", 25, 0.0, 0.05, "H/E_{#gamma2}"),
+    ("pho2_chiso", "ALP_sublead_photon_chiso", 35, 0.0, 0.35, "I_{ch,#gamma2}/p_{T,#gamma2}"),
+    ("pho2_hcaliso", None, 48, -10.0, 2.0, "I_{HCAL,#gamma2}^{corr} [GeV]"),
 ]
 BRANCHES = sorted({v[1] for v in VARS if v[1]} | {"H_m", "ALP_m", "weight", "weight_sideband_rwgt",
-                                                  "ALP_sublead_photon_energyErr", "ALP_sublead_photon_pt", "ALP_sublead_photon_eta"})
+                                                  "ALP_sublead_photon_energyErr", "ALP_sublead_photon_pt", "ALP_sublead_photon_eta",
+                                                  "ALP_lead_photon_eta", "ALP_lead_photon_hcalPFClusterIso",
+                                                  "ALP_sublead_photon_hcalPFClusterIso", "fixedGridRhoAll"})
 
 
 def run3_lumi() -> float:
@@ -88,6 +99,8 @@ def load(ma: int):
     d["pho_pt_asym"] = (p1 - p2) / (p1 + p2 + 1e-6)
     d["param"] = (d["ALP_m"] - float(ma)) / d["H_m"]
     d["pho2_relEerr"] = d["ALP_sublead_photon_energyErr"] / (d["ALP_sublead_photon_pt"] * np.cosh(d["ALP_sublead_photon_eta"]))
+    for i, w in ((1, "lead"), (2, "sublead")):   # as customid_feats.customid_column
+        d[f"pho{i}_hcaliso"] = d[f"ALP_{w}_photon_hcalPFClusterIso"] - hcal_ea_rho(d[f"ALP_{w}_photon_eta"], d["fixedGridRhoAll"])
     ok = (d["weight_sideband_rwgt"] != 0) & (d["weight"] != 0)  # zero-weight events carry no information
     wa = d["weight"][ok]
     wb = wa / d["weight_sideband_rwgt"][ok]

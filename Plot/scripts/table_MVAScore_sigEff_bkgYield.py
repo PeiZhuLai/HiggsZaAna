@@ -7,6 +7,8 @@ mAs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
 output_latex = "/eos/home-p/pelai/HZa/output_tables/latexTable_MVAcut_eff_bkg.txt"
 
 rows = []
+_exact_path = "/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna/Plot/output/sigeff_preselection_at_wp.json"
+EXACT_EFF = json.load(open(_exact_path)) if os.path.exists(_exact_path) else {}
 for mA in mAs:
     input_file_name = f"/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna/Plot/plots/optimize_run3UL/nCat1_all_M{mA}.json"
     if not os.path.exists(input_file_name):
@@ -34,7 +36,12 @@ for mA in mAs:
         continue
 
     eff = signal_cut / signal_total
-    rows.append(f"{mA} & {mvacut:.3f} & {eff:.3f} & {bkg:.3f} \\\\")
+    # Efficiency column: fraction of the preselected signal passing the working point (unbinned, as in
+    # plot_MVASigEffVmA.py; written by an_update/exact_sigeff.py). The optimization json integrates the signal-region
+    # histogram, a different denominator, so it is used only if the unbinned value is missing.
+    if str(mA) in EXACT_EFF and abs(EXACT_EFF[str(mA)]['cut'] - mvacut) < 1e-3:
+        eff = EXACT_EFF[str(mA)]['eff']
+    rows.append(f"{mA} & {mvacut:.4f} & {eff:.3f} & {bkg:.3f} \\\\")
 
 # 輸出 LaTeX 表格到 txt
 os.makedirs(os.path.dirname(output_latex), exist_ok=True)

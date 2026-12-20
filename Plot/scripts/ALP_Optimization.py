@@ -66,8 +66,12 @@ parser.add_option("-c", "--nCats",   dest="nCats",    default=5,    type="int", 
 # used in the analysis. Higher masses keep the significance-optimized line. [Pei-Zhu 2026-06-18]
 # mA15 is overridden as well: the significance maximum moved to 0.985, but production keeps 0.990
 # because 0.985 gave 10-21% worse expected limits at mA13-17 with the data-driven background.
+# mA4 and mA5 are overridden too: with the high-mass BDT on the corrected ECAL isolation the significance maximum
+# is 0.990, but production keeps 0.995 because 0.990 gives an 18-22% weaker expected limit.
+# Every high-mass anchor is overridden: the customid high-mass BDT working points come from an expected-limit screen
+# with the background from simulation normalized to the data sidebands (not from the significance maximum).
 MVACUT_JSON = os.path.join(PLOT_DIR, 'output', 'MVAcut_points_run3.json')
-LOWMASS_WP_OVERRIDE = {'M1', 'M2', 'M3', 'M15'}
+LOWMASS_WP_OVERRIDE = {'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M15', 'M20', 'M25', 'M30'}
 
 def load_wp_overrides():
     overrides = {}
@@ -713,7 +717,7 @@ def main():
                         "region": str(r),
                         "mass": str(sig),
                         "significance": round(float(sigf), 3) if sigf != -999. else -999.0,
-                        "boundaries": [round(b, 3) for b in boundaries]
+                        "boundaries": [round(b, 4) for b in boundaries]
                     }
                     # 僅在 1 類別時，補充詳細欄位（對照舊 txt 內容）
                     if nCats == 1 and len(partitions) == 1 and partitions[0][0] >= 1:
@@ -723,9 +727,17 @@ def main():
                             low_bin = partitions[0][0]
                         signal_total = float(hist_signal[r][sig].Integral(1, nBins+1))
                         events_total = int(hist_signal[r][sig].GetEntries())
-                        signal_cut = float(hist_signal[r][sig].Integral(low_bin, nBins))
-                        smoothed_background = float(hist_SR_smooth[r][sig][smooth_idx].Integral(low_bin, nBins))
-                        data_val = float(hist_CR[sig].Integral(low_bin, nBins))
+                        # A pinned cut inside a bin (0.9925 with 0.005-wide bins) counts that bin in proportion to the part
+                        # above the cut (linear interpolation between the two bin edges); a cut on a bin edge is unchanged.
+                        def _above(h):
+                            if _wp_cut is None:
+                                return float(h.Integral(low_bin, nBins))
+                            up = h.GetXaxis().GetBinUpEdge(low_bin)
+                            frac = min(max((up - _wp_cut) / h.GetXaxis().GetBinWidth(low_bin), 0.0), 1.0)
+                            return float(h.Integral(low_bin + 1, nBins) + frac * h.GetBinContent(low_bin))
+                        signal_cut = _above(hist_signal[r][sig])
+                        smoothed_background = _above(hist_SR_smooth[r][sig][smooth_idx])
+                        data_val = _above(hist_CR[sig])
                         next_bin_smoothed_background = float(hist_SR_smooth[r][sig][smooth_idx].Integral(low_bin+1, nBins))
                         next_bin_data = float(hist_CR[sig].Integral(low_bin+1, nBins))
                         obj["details"] = {

@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--n-sig-per", type=int, default=20000)
     ap.add_argument("--n-bkg", type=int, default=200000)
+    ap.add_argument("--roc-only", action="store_true",
+                    help="only the ROC: cache the curves as <outdir>/ROC_cache.npz and draw ROC.pdf with plot_roc_draw.py")
     a = ap.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
     clf = pickle.load(open(a.model, "rb"))
@@ -78,7 +80,7 @@ def main():
         return weighted_auc_curve(score, yy, ww)
 
     ev_test = build_eval("test")
-    ev_val = build_eval("validation")
+    ev_tr = build_eval("train")   # ROC: Train vs Test (the final models are fitted on the train tree only)
     # downstream distributions / correlation / score plots use the test split
     sig, bk = ev_test["sig"], ev_test["bk"]
     Xs, Xb, ws, wb = ev_test["Xs"], ev_test["Xb"], ev_test["ws"], ev_test["wb"]
@@ -87,20 +89,19 @@ def main():
     # ---- ROC: Test + Validation curves ----
     # Match run3_Za_BDT.py convention: x = Signal Efficiency (TPR), y = Background Rejection (1-FPR).
     fp_t, tp_t, auc = roc_of(ev_test)
-    fp_v, tp_v, auc_v = roc_of(ev_val)
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.plot(tp_t, 1 - fp_t, color="darkgreen", lw=2, label=f"Test (AUC = {auc:.4f})")
-    ax.plot(tp_v, 1 - fp_v, color="darkorange", lw=2, label=f"Validation (AUC = {auc_v:.4f})")
-    ax.plot([1, 0], [0, 1], color="navy", lw=2, ls="--", label="Random Guess")
-    ax.set_xlim(0.01, 1.1); ax.set_ylim(0.0, 1.1)
-    ax.set_xlabel("Signal Efficiency", fontsize=20, labelpad=12)
-    ax.set_ylabel("Background Rejection", fontsize=20, labelpad=12)
-    ax.tick_params(axis="both", labelsize=16, direction="in", top=True, right=True, length=11)
-    ax.legend(loc="lower left", fontsize=15, frameon=False)
-    fig.subplots_adjust(left=0.15, right=0.96, top=0.91, bottom=0.15)
-    add_cms_preliminary(fig, cms_fontsize=18)
-    fig.savefig(f"{a.outdir}/ROC.pdf"); plt.close(fig)
-    print(f"[plot] ROC.pdf (Test AUC={auc:.4f}, Validation AUC={auc_v:.4f})")
+    fp_v, tp_v, auc_v = roc_of(ev_tr)
+    # ROC curves cached (thinned to 4000 points each) and drawn by plot_roc_draw.py, so the style can be
+    # changed without recomputing the BDT scores.
+    def thin(fp, tp, n=4000):
+        k = np.unique(np.linspace(0, len(fp) - 1, n).astype(int)); return fp[k], tp[k]
+    ft, tt = thin(fp_t, tp_t); fv, tv = thin(fp_v, tp_v)
+    cache = f"{a.outdir}/ROC_cache.npz"
+    np.savez(cache, fp_t=ft, tp_t=tt, fp_v=fv, tp_v=tv, auc=auc, auc_v=auc_v, label_v="Train")
+    import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from plot_roc_draw import draw as draw_roc
+    draw_roc(cache, f"{a.outdir}/ROC.pdf")
+    if a.roc_only:
+        return
 
     # ---- feature_importance ----
     imp = clf.feature_importances_

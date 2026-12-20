@@ -690,12 +690,16 @@ def cut_value_to_low_bin(cut_val, h, sig_nbins=SIG_NBINS, sig_xmin=SIG_XMIN, sig
 
 # 根据平滑后的直方图，计算通过 cut 的加总数量
 def integral_above_cut(h, cut_val):
+    """Yield above cut_val. A cut inside a bin (e.g. 0.9925 with 0.005-wide bins) counts that bin in proportion to the
+    part above the cut, assuming a flat distribution within the bin; a cut on a bin edge gives the plain integral."""
     nb = h.GetNbinsX()
-    # ROOT FindBin: 若 cut 剛好落在邊界，會回傳下一個 bin
     low_bin = h.FindBin(cut_val + 1e-6)
     if low_bin > nb:
         return 0.0
-    return float(h.Integral(low_bin, nb))
+    up_edge = h.GetXaxis().GetBinUpEdge(low_bin)
+    frac = (up_edge - cut_val) / h.GetXaxis().GetBinWidth(low_bin)
+    frac = min(max(frac, 0.0), 1.0)
+    return float(h.Integral(low_bin + 1, nb) + frac * h.GetBinContent(low_bin)) if low_bin < nb else float(frac * h.GetBinContent(low_bin))
 
 # ==== Collectors ====
 def collect_background_xyw():

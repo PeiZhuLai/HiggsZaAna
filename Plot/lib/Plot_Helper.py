@@ -363,6 +363,9 @@ def MakeRatioPlot(h_data, h_MC, var_name):
     ratio_plot.GetXaxis().SetTitleSize(0.16)
     ratio_plot.GetXaxis().SetTitleOffset(0.65)
     ratio_plot.GetXaxis().SetTickLength(0.08)
+    # Narrow ranges (H/E up to 0.05, pT/m up to 0.5) get long decimal labels that overlap with 510 divisions.
+    if h_data.GetXaxis().GetXmax() - h_data.GetXaxis().GetXmin() <= 1.0:
+        ratio_plot.GetXaxis().SetNdivisions(505)
 
     return ratio_plot
 

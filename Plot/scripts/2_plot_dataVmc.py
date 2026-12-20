@@ -75,6 +75,14 @@ pdfName_map = {
     "param": "16_param",
     "ALP_m": "17_ALP_m",
     "pho2_relEerr": "19_pho2_relEerr",
+    "pho1PIso_corr": "20_pho1PIso_corr",
+    "pho2PIso_corr": "21_pho2PIso_corr",
+    "pho1_hoe": "22_pho1_hoe",
+    "pho1_chiso": "23_pho1_chiso",
+    "pho1_hcaliso": "24_pho1_hcaliso",
+    "pho2_hoe": "25_pho2_hoe",
+    "pho2_chiso": "26_pho2_chiso",
+    "pho2_hcaliso": "27_pho2_hcaliso",
 }
 
 MVA_LARGER_NBINS = 20

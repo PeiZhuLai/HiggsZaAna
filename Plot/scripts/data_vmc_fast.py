@@ -43,6 +43,7 @@ import Analyzer_Configs as AC
 import Plot_Configs as PC
 from Analyzer_Helper import getMassSigma
 from Plot_Helper import LoadNtuples
+from customid_feats import EA_PFHCALISO
 
 
 ROOT.gROOT.SetBatch(True)
@@ -345,6 +346,16 @@ def _build_hist_specs(var_names: Iterable[str], target_masses: Sequence[str]) ->
         # Derived BDT feature (data/MC comparison)
         "pho_pt_asym": HistSpec("rdf_pho_pt_asym", "rdf_pho_pt_asym", 40, 0.0, 1.0),
         "pho2_relEerr": HistSpec("rdf_pho2_relEerr", "rdf_pho2_relEerr", 55, 0.0, 0.55),
+        # high-mass BDT inputs (stored by the scorer, photon_iso.py)
+        "pho1PIso_corr": HistSpec("pho1PIso_corr", "pho1PIso_corr", 45, -5.0, 40.0),
+        "pho2PIso_corr": HistSpec("pho2PIso_corr", "pho2PIso_corr", 45, -5.0, 40.0),
+        # high-mass BDT inputs (customid_feats.py): H/E, charged-hadron isolation / pT, HCAL isolation with EA x rho subtracted
+        "pho1_hoe": HistSpec("ALP_lead_photon_hoe_PUcorr", "ALP_lead_photon_hoe_PUcorr", 25, 0.0, 0.05),
+        "pho1_chiso": HistSpec("ALP_lead_photon_chiso", "ALP_lead_photon_chiso", 35, 0.0, 0.35),
+        "pho1_hcaliso": HistSpec("rdf_pho1_hcaliso", "rdf_pho1_hcaliso", 48, -10.0, 2.0),
+        "pho2_hoe": HistSpec("ALP_sublead_photon_hoe_PUcorr", "ALP_sublead_photon_hoe_PUcorr", 25, 0.0, 0.05),
+        "pho2_chiso": HistSpec("ALP_sublead_photon_chiso", "ALP_sublead_photon_chiso", 35, 0.0, 0.35),
+        "pho2_hcaliso": HistSpec("rdf_pho2_hcaliso", "rdf_pho2_hcaliso", 48, -10.0, 2.0),
     }
 
     specs = {var: base_specs[var] for var in var_names if var in base_specs}
@@ -476,6 +487,18 @@ def _prepare_dataframe(
         "(double)ALP_sublead_photon_energyErr / ((double)ALP_sublead_photon_pt * cosh((double)ALP_sublead_photon_eta))",
     )
     defined_cols.add("rdf_pho2_relEerr")
+    # high-mass BDT inputs: HCAL isolation minus (EA1 * rho + EA2 * rho^2), same table and strict |eta| ranges as
+    # customid_feats.EA_PFHCALISO
+    for w, col in (("lead", "rdf_pho1_hcaliso"), ("sublead", "rdf_pho2_hcaliso")):
+        if col in defined_cols:
+            continue
+        a = "fabs((double)ALP_%s_photon_eta)" % w
+        r = "(double)fixedGridRhoAll"
+        ea = "0.0"
+        for lo, hi, c1, c2 in reversed(EA_PFHCALISO):
+            ea = "((%s > %r && %s < %r) ? (%s * %r + %s * %s * %r) : %s)" % (a, lo, a, hi, r, c1, r, r, c2, ea)
+        df = df.Define(col, "(double)ALP_%s_photon_hcalPFClusterIso - %s" % (w, ea))
+        defined_cols.add(col)
 
     mva_branches: Dict[str, Optional[str]] = {}
     for mass in target_masses:

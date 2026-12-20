@@ -55,6 +55,8 @@ from _cms_style import (  # noqa: E402
 _HZAMVA_SCRIPTS = "/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna/HZaMVA/scripts"
 sys.path.append(_HZAMVA_SCRIPTS)
 from sideband_reweight import load_sideband_reweighter  # noqa: E402
+from photon_iso import ISO_CORR_RAW, iso_corr_columns  # noqa: E402
+from customid_feats import CUSTOMID_FEATURES, CUSTOMID_RAW, customid_column  # noqa: E402
 
 ROOT.gROOT.SetBatch(True)
 
@@ -106,6 +108,14 @@ PLOT_VARIABLES = [
     "ALP_m",                   # 17
     "H_m",                     # 18
     "pho2_relEerr",            # 19 (low-mass BDT input)
+    "pho1PIso_corr",           # 20 (high-mass BDT input, photon_iso.py)
+    "pho2PIso_corr",           # 21 (previous high-mass BDT input, photon_iso.py)
+    "pho1_hoe",                # 22 (high-mass BDT input, customid_feats.py)
+    "pho1_chiso",              # 23
+    "pho1_hcaliso",            # 24
+    "pho2_hoe",                # 25
+    "pho2_chiso",              # 26
+    "pho2_hcaliso",            # 27
 ]
 # 1-based number prefix per variable (no zero padding, matching the reference).
 VAR_NUM = {v: i + 1 for i, v in enumerate(PLOT_VARIABLES)}
@@ -131,6 +141,14 @@ XLABELS = {
     "ALP_m": "m_{a} [GeV]",
     "H_m": "m_{H} [GeV]",
     "pho2_relEerr": "#gamma_{Subleading} #sigma_{E}/E",
+    "pho1PIso_corr": "#gamma_{Leading} PF_{#gamma} Iso (corrected)",
+    "pho2PIso_corr": "#gamma_{Subleading} PF_{#gamma} Iso (corrected)",
+    "pho1_hoe": "#gamma_{Leading} H/E",
+    "pho1_chiso": "#gamma_{Leading} I_{ch} / p_{T}",
+    "pho1_hcaliso": "#gamma_{Leading} I_{HCAL} (corrected) [GeV]",
+    "pho2_hoe": "#gamma_{Subleading} H/E",
+    "pho2_chiso": "#gamma_{Subleading} I_{ch} / p_{T}",
+    "pho2_hcaliso": "#gamma_{Subleading} I_{HCAL} (corrected) [GeV]",
 }
 
 X_LIMITS = {
@@ -153,6 +171,14 @@ X_LIMITS = {
     "ALP_m": (0, 55),
     "H_m": (110, 180),
     "pho2_relEerr": (0.0, 0.55),
+    "pho1PIso_corr": (-5, 25),
+    "pho2PIso_corr": (-5, 25),
+    "pho1_hoe": (0.0, 0.05),
+    "pho1_chiso": (0.0, 0.35),
+    "pho1_hcaliso": (-10.0, 2.0),
+    "pho2_hoe": (0.0, 0.05),
+    "pho2_chiso": (0.0, 0.35),
+    "pho2_hcaliso": (-10.0, 2.0),
 }
 
 BIN_SIZES = {
@@ -175,6 +201,14 @@ BIN_SIZES = {
     "ALP_m": 1,
     "H_m": 0.5,
     "pho2_relEerr": 0.01,
+    "pho1PIso_corr": 1.,
+    "pho2PIso_corr": 1.,
+    "pho1_hoe": 0.002,
+    "pho1_chiso": 0.01,
+    "pho1_hcaliso": 0.25,
+    "pho2_hoe": 0.002,
+    "pho2_chiso": 0.01,
+    "pho2_hcaliso": 0.25,
 }
 
 OUTDIR = os.environ.get(
@@ -204,6 +238,8 @@ LINE_STYLE_CYCLE = [1, 2]
 # Branches to read from ROOT (pho_pt_asym & param are computed, not read).
 _READ_BRANCHES = BASE_VARIABLES + ["ALP_m", "H_m", "factor", "Z_m", "event",
                                    "pho2Pt", "ALP_sublead_photon_energyErr", "ALP_sublead_photon_eta"]
+_READ_BRANCHES += [b for b in ISO_CORR_RAW if b not in _READ_BRANCHES]   # pho{1,2}PIso_corr
+_READ_BRANCHES += [b for b in CUSTOMID_RAW if b not in _READ_BRANCHES]   # H/E, charged and HCAL isolation (high-mass inputs)
 
 SIDEBAND_REWEIGHTER = load_sideband_reweighter()
 
@@ -232,6 +268,12 @@ def _read_frame(path):
     frame["pho_pt_asym"] = (pt1 - pt2) / (pt1 + pt2 + 1e-6)
     # pho2_relEerr (low-mass BDT input): sigma_E/E = energyErr / (pT cosh eta), as hza_features.feature_matrix
     frame["pho2_relEerr"] = frame["ALP_sublead_photon_energyErr"] / (frame["pho2Pt"] * np.cosh(frame["ALP_sublead_photon_eta"]))
+    # pho{1,2}PIso_corr (high-mass BDT inputs): rebuilt from the raw branches, as hza_features.feature_matrix
+    for name, values in iso_corr_columns(frame).items():
+        frame[name] = values
+    # H/E, charged-hadron and HCAL isolation (high-mass BDT inputs), as hza_features.feature_matrix
+    for name in CUSTOMID_FEATURES:
+        frame[name] = customid_column(frame, name)
     return frame
 
 
@@ -281,16 +323,16 @@ def SIDEBAND_REWEIGHTER_none_warn():
 # ---------------------------------------------------------------------------
 # Histogram helpers
 # ---------------------------------------------------------------------------
-def _binning(var):
-    x_min, x_max = X_LIMITS[var]
+def _binning(var, x_limits=None):
+    x_min, x_max = x_limits if x_limits else X_LIMITS[var]
     bin_size = BIN_SIZES.get(var, (x_max - x_min) / 40.)
     n_bins = int((x_max - x_min) / float(bin_size))
     return n_bins, float(x_min), float(x_max), bin_size
 
 
-def _make_density_hist(name, values, weights, var):
+def _make_density_hist(name, values, weights, var, x_limits=None):
     """Weighted, density-normalised TH1 (matplotlib density=True equivalent)."""
-    n_bins, x_min, x_max, _ = _binning(var)
+    n_bins, x_min, x_max, _ = _binning(var, x_limits)
     h = ROOT.TH1D(name, "", n_bins, x_min, x_max)
     h.Sumw2()
     v = np.asarray(values, dtype=float)
@@ -307,6 +349,18 @@ def _make_density_hist(name, values, weights, var):
 def _mass_color(mass):
     """ROOT colour index for a given mA hypothesis (user-specified palette)."""
     return ROOT.TColor.GetColor(MASS_COLORS_HEX[int(mass)])
+
+
+# Variables drawn with a logarithmic y axis: most photons have H/E = 0 and no charged-hadron isolation, so on a linear
+# axis only the first bin is visible.
+LOG_Y_VARS = {"pho1_hoe", "pho2_hoe", "pho1_chiso", "pho2_chiso"}
+
+
+def _log_y(c, h, var, y_max, headroom):
+    if var in LOG_Y_VARS:
+        c.SetLogy(1)
+        h.SetMinimum(1e-4 * y_max)
+        h.SetMaximum(headroom * y_max)
 
 
 def _style_frame(h, var, bin_size, y_max):
@@ -354,6 +408,7 @@ def plot_sig_vs_bkg(var, sig_frame, bkg_frame):
 
     c = _canvas()
     _style_frame(h_sig, var, bin_size, y_max)
+    _log_y(c, h_sig, var, y_max, 30.0)
     h_sig.Draw("HIST")
     h_bkg.Draw("HIST SAME")
 
@@ -367,6 +422,56 @@ def plot_sig_vs_bkg(var, sig_frame, bkg_frame):
     out = os.path.join(OUTDIR, "{}_{}_SigBkg.pdf".format(VAR_NUM[var], var))
     c.SaveAs(out)
     print("[plot]", out)
+
+
+# Variables whose default range starts above a peak at zero: also drawn from zero (all events, normalized
+# including the zero bin), once with the full vertical range and once with the vertical range set by the
+# bins above the first one, so that the tail is visible. Outputs <n>_<var>_full_SigBkg.pdf, _tail_SigBkg.pdf.
+FULL_RANGE_LIMITS = {
+    "ALP_calculatedPhotonIso": (0, 130),
+}
+
+
+def plot_sig_vs_bkg_full_and_tail(var, sig_frame, bkg_frame):
+    x_limits = FULL_RANGE_LIMITS[var]
+    _, _, _, bin_size = _binning(var, x_limits)
+    for tag, frame in (("signal", sig_frame), ("background", bkg_frame)):
+        w = frame["factor"].to_numpy(dtype=float)
+        v = frame[var].to_numpy(dtype=float)
+        ok = np.isfinite(v) & np.isfinite(w)
+        print("[zero] {} {}: weighted fraction with value 0 = {:.4f}, beyond {:g} = {:.2e}".format(
+            var, tag, w[ok & (v == 0)].sum() / w[ok].sum(), x_limits[1], w[ok & (v >= x_limits[1])].sum() / w[ok].sum()))
+    for kind in ("full", "tail"):
+        h_sig = _make_density_hist("h_sig_{}_{}".format(kind, var), sig_frame[var], sig_frame["factor"], var, x_limits)
+        h_bkg = _make_density_hist("h_bkg_{}_{}".format(kind, var), bkg_frame[var], bkg_frame["factor"], var, x_limits)
+        h_sig.SetLineColor(ROOT.kRed + 1)
+        h_sig.SetLineStyle(1)
+        h_sig.SetLineWidth(3)
+        h_bkg.SetLineColor(ROOT.kBlue + 1)
+        h_bkg.SetLineStyle(9)
+        h_bkg.SetLineWidth(LINE_WIDTH)
+        if kind == "full":
+            y_max = max(h_sig.GetMaximum(), h_bkg.GetMaximum())
+        else:
+            y_max = max(h.GetBinContent(b) for h in (h_sig, h_bkg) for b in range(2, h.GetNbinsX() + 1))
+        c = _canvas()
+        _style_frame(h_sig, var, bin_size, y_max)
+        left = LEFT_MARGIN
+        if kind == "tail":   # five-digit tick labels: wider margin, title moved left
+            left = 0.19
+            c.SetLeftMargin(left)
+            h_sig.GetYaxis().SetTitleOffset(1.55)
+        h_sig.Draw("HIST")
+        h_bkg.Draw("HIST SAME")
+        leg = make_legend(0.62, 0.74, 0.93, 0.88)
+        leg.AddEntry(h_sig, "Signal", "l")
+        leg.AddEntry(h_bkg, "Background", "l")
+        leg.Draw()
+        cms_label(cms_text="CMS Preliminary", lumi=LUMI, x_left=left, x_right=1.0 - RIGHT_MARGIN, y=0.94)
+        c.RedrawAxis()
+        out = os.path.join(OUTDIR, "{}_{}_{}_SigBkg.pdf".format(VAR_NUM[var], var, kind))
+        c.SaveAs(out)
+        print("[plot]", out)
 
 
 def plot_per_mass(var, per_mass, bkg_frame):
@@ -394,6 +499,7 @@ def plot_per_mass(var, per_mass, bkg_frame):
     c = _canvas()
     _style_frame(h_bkg, var, bin_size, y_max)
     h_bkg.SetMaximum(1.55 * y_max)   # extra headroom for the right-side legend
+    _log_y(c, h_bkg, var, y_max, 300.0)
     h_bkg.Draw("HIST")
     for _, h in sig_hists:
         h.Draw("HIST SAME")
@@ -433,9 +539,13 @@ def main():
     bkg_frame = load_background()
     per_mass, all_sig = load_signal_by_mass()
 
+    only_full = os.environ.get("ONLY_FULL_RANGE") == "1"   # only the full-range/tail pair
     for v in variables:
-        plot_sig_vs_bkg(v, all_sig, bkg_frame)
-        plot_per_mass(v, per_mass, bkg_frame)
+        if not only_full:
+            plot_sig_vs_bkg(v, all_sig, bkg_frame)
+            plot_per_mass(v, per_mass, bkg_frame)
+        if v in FULL_RANGE_LIMITS:
+            plot_sig_vs_bkg_full_and_tail(v, all_sig, bkg_frame)
 
     print("Done. {} variables -> {} PDFs in {}".format(
         len(variables), 2 * len(variables), OUTDIR))

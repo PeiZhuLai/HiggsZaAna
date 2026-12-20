@@ -376,7 +376,10 @@ def build_chains(
 
         # 2024 has no inclusive DYJetsToLL/2024.root: use the flavor-split samples, as in
         # Plot_Helper._run3_sources_for_sample (otherwise run3_all has 2024 data but no 2024 MC)
-        for sample in (["DYJetsTo2E", "DYJetsTo2Mu", "DYJetsTo2Tau"] if era == "2024" else ["DYJetsToLL"]):
+        dy_samples = ["DYJetsTo2E", "DYJetsTo2Mu", "DYJetsTo2Tau"] if era == "2024" else ["DYJetsToLL"]
+        # DY+jets has prompt-photon events removed by the overlap removal, so DY+gamma must be
+        # added back; without it the MC misses about one third of this selection at low lepton pT.
+        for sample in dy_samples + ["DYGto2LG_10to100"]:
             if add_file(chains["MC"], os.path.join(base, sample, f"{era}.root")):
                 added["MC"] += 1
 

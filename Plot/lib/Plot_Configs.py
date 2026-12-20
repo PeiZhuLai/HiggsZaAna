@@ -119,6 +119,16 @@ class Plot_Config:
             'pho_pt_asym': "(p_{T,#gamma1}-p_{T,#gamma2})/(p_{T,#gamma1}+p_{T,#gamma2})",
             # low-mass BDT input: sub-leading-photon sigma_E/E = energyErr / (p_T cosh eta)
             'pho2_relEerr': "#sigma_{E}/E_{#gamma2}",
+            # high-mass BDT inputs: ECAL isolation, a-candidate partner removed, EA x rho subtracted
+            'pho1PIso_corr': "I_{ECAL,#gamma1}^{corr}",
+            'pho2PIso_corr': "I_{ECAL,#gamma2}^{corr}",
+            # high-mass BDT inputs (customid_feats.py): H/E, charged-hadron isolation / pT, HCAL isolation with EA x rho subtracted
+            'pho1_hoe': "H/E_{#gamma1}",
+            'pho1_chiso': "I_{ch,#gamma1}/p_{T,#gamma1}",
+            'pho1_hcaliso': "I_{HCAL,#gamma1}^{corr} [GeV]",
+            'pho2_hoe': "H/E_{#gamma2}",
+            'pho2_chiso': "I_{ch,#gamma2}/p_{T,#gamma2}",
+            'pho2_hcaliso': "I_{HCAL,#gamma2}^{corr} [GeV]",
         }
 
     def SetHistStyles(self, hist, sample):
