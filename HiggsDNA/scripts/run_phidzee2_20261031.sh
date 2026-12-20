@@ -14,7 +14,7 @@
 #     sig     14 個 mA                                → parquet_DNA_tmp_phidzee2/Sig_MC
 #     bkg     DYGto2LG_10to100、DYJetsToLL、DYJetsTo2E/2Mu/2Tau（同 fsrfix_fpo1）→ parquet_DNA_tmp_phidzee2/Bkg_MC
 #     bkg24x  2024 的 TTG、TTGG_Run3、TTto2L2Nu、ZGG（同 fsrfix_extraBkg） → parquet_DNA_tmp_phidzee2/Bkg_MC_extra2024
-#     ctrlmc  control MC（DY；腳本預設清單的 DYGto2LG_10to50 在 2022preEE 沒有檔案→0 job 當掉，改用 bkg 那組）                          → parquet_DNA_zee_zmmg_ctrl/mc
+#     ctrlmc  control MC（phidzee2：輸出到 parquet_DNA_zee_zmmg_ctrl_phidzee2/mc，驗收後再換進 parquet_DNA_zee_zmmg_ctrl/mc；DY；腳本預設清單的 DYGto2LG_10to50 在 2022preEE 沒有檔案→0 job 當掉，改用 bkg 那組）                          → parquet_DNA_zee_zmmg_ctrl/mc
 #     ctrlel  control data，EGamma PD（Z->ee 區）        → parquet_DNA_zee_zmmg_ctrl/data_egamma
 #     ctrlmu  control data，Muon PD（Z->mumugamma 區）   → parquet_DNA_zee_zmmg_ctrl/data_muon
 #   smoke = SHORT=1（每個 sample x era 一個 job），輸出到 <base>_smoke。
@@ -31,7 +31,7 @@ case "$UNITNAME" in
   sig)    SCRIPT=run_ana_signal.sh;                 SAMPLES=$MA; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_tmp_phidzee2; SUB=Sig_MC; MEM=3000 ;;
   bkg)    SCRIPT=run_ana_bkgmc.sh;                  SAMPLES=DYGto2LG_10to100,DYJetsToLL,DYJetsTo2E,DYJetsTo2Mu,DYJetsTo2Tau; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_tmp_phidzee2; SUB=Bkg_MC; MEM=3000 ;;
   bkg24x) SCRIPT=run_ana_bkgmc.sh;                  SAMPLES=TTG,TTGG_Run3,TTto2L2Nu,ZGG; Y=${YEARS:-2024}; BASE=parquet_DNA_tmp_phidzee2; SUB=Bkg_MC_extra2024; MEM=3000 ;;
-  ctrlmc) SCRIPT=run_ana_control_zee_zmmg.sh;       SAMPLES=DYGto2LG_10to100,DYJetsToLL,DYJetsTo2E,DYJetsTo2Mu,DYJetsTo2Tau; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_zee_zmmg_ctrl; SUB=mc; MEM=3000 ;;
+  ctrlmc) SCRIPT=run_ana_control_zee_zmmg.sh;       SAMPLES=DYGto2LG_10to100,DYJetsToLL,DYJetsTo2E,DYJetsTo2Mu,DYJetsTo2Tau; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_zee_zmmg_ctrl_phidzee2; SUB=mc; MEM=3000 ;;
   ctrlel) SCRIPT=run_ana_data_control_zee_zmmg.sh;  SAMPLES=Data; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_zee_zmmg_ctrl; SUB=data_egamma; MEM=3000 ;;
   ctrlmu) SCRIPT=run_ana_data_control_zee_zmmg.sh;  SAMPLES=Data_tnp_zmmg; Y=${YEARS:-$ALLY}; BASE=parquet_DNA_zee_zmmg_ctrl; SUB=data_muon; MEM=3000 ;;
   *) echo "usage: $0 sig|bkg|bkg24x|ctrlmc|ctrlel|ctrlmu smoke|full [--go]"; exit 1 ;;

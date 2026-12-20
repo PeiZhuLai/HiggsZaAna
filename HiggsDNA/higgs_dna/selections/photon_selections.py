@@ -106,11 +106,11 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
             idx_pairs = ak.combinations(idx, 2, fields=["i1", "i2"])
 
             npho = ak.num(photons.pt, axis=1)
-            sum_other = ak.zeros_like(photons.pt, dtype=float)
 
             # scatter-add: 將 pt_other_to_p1 加到 i1；pt_other_to_p2 加到 i2
-            sum_other = ak.where(sum_other >= 0, sum_other, 0.0)  # keep shape, no-op guard
-            sum_other = ak.flatten(sum_other, axis=None)  # flatten for add-at
+            # The buffer must be a writable numpy array: numpy.add.at on an awkward Array raises
+            # TypeError, which the except below caught, so the subtraction was never applied.
+            sum_other = numpy.zeros(int(ak.sum(npho)), dtype=numpy.float64)
             i1_flat = ak.to_numpy(ak.flatten(idx_pairs.i1))
             i2_flat = ak.to_numpy(ak.flatten(idx_pairs.i2))
             add1 = ak.to_numpy(ak.flatten(pt_other_to_p1))
