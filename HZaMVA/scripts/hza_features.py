@@ -11,6 +11,8 @@ _feat() matrix scores either model (NN standardizes by mu/sd; BDT feeds it raw).
 from __future__ import annotations
 import os
 import numpy as np, uproot
+from photon_iso import ISO_CORR_FEATURES, ISO_CORR_RAW, ecal_iso_corr
+from customid_feats import CUSTOMID_FEATURES, CUSTOMID_RAW, customid_column
 
 ROOT_DIR = os.environ.get("HZA_P2ROOT_BASE", "/eos/home-p/pelai/HZa/root_P2Root/run3_bdt_inputs_fsrfix")
 MASSES   = [1,2,3,4,5,6,7,8,9,10,15,20,25,30]
@@ -55,14 +57,40 @@ def relerr_extra(feats):
         if f in ("pho1_relEerr", "pho2_relEerr"):
             w, p = ("lead", "pho1Pt") if f.startswith("pho1") else ("sublead", "pho2Pt")
             out += [p, "ALP_%s_photon_energyErr" % w, "ALP_%s_photon_eta" % w]
+    if any(f in ISO_CORR_FEATURES for f in feats):   # pho{1,2}PIso_corr (previous high-mass inputs)
+        out += [b for b in ISO_CORR_RAW if b not in READ and b not in out]
+    if any(f in CUSTOMID_FEATURES for f in feats):   # H/E, charged-hadron and HCAL isolation (high-mass inputs)
+        out += [b for b in CUSTOMID_RAW if b not in READ and b not in out]
     return out
 
+# High-mass BDT (m_a 4-30) inputs: FEATURES with the raw ECAL isolation pho{1,2}PIso_noCorr replaced by
+# pho{1,2}PIso_corr (pair-overlap subtracted and EA x rho corrected, photon_iso.py). Load with extra=ISO_CORR_EXTRA.
+# Previous high-mass inputs (ECAL isolation and sigma_ietaieta), kept for reference / reproduction of older models.
+HIGH_FEATURES_ECALISO = [{"pho1PIso_noCorr": "pho1PIso_corr", "pho2PIso_noCorr": "pho2PIso_corr"}.get(f, f) for f in FEATURES]
+ISO_CORR_EXTRA = [b for b in ISO_CORR_RAW if b not in READ]
+# High-mass BDT (m_a 4-30) inputs: sigma_ietaieta and the ECAL isolation are not used (no scale factor for them in the
+# custom photon ID); instead H/E, charged-hadron isolation and HCAL isolation of both photons, the quantities the custom ID
+# cuts on (customid_feats.py, built from branches Data and MC both store). Load with extra=CUSTOMID_EXTRA.
+HIGH_FEATURES = [
+    "pho1Pt_oHm", "pho1R9", "pho2Pt_oHm", "pho2R9",
+    "ALP_calculatedPhotonIso", "var_dR_Za", "var_dR_g1g2", "var_dR_g1Z",
+    "var_PtaOverMh", "H_pt_oHm", "pho_pt_asym",
+    "pho1_hoe", "pho1_chiso", "pho1_hcaliso", "pho2_hoe", "pho2_chiso", "pho2_hcaliso",
+    "param",
+]
+CUSTOMID_EXTRA = [b for b in CUSTOMID_RAW if b not in READ]
+
 def feature_matrix(a, mhyp, feats):
-    """Matrix in the order of feats: names of FEATURES (as _feat) plus pho{1,2}_relEerr.
+    """Matrix in the order of feats: names of FEATURES (as _feat) plus pho{1,2}_relEerr and pho{1,2}PIso_corr
+    (the latter need extra=ISO_CORR_EXTRA in _load; a stored branch of that name is ignored and rebuilt).
     mhyp may be a scalar or a per-event array (background mass hypothesis)."""
     cols = []
     for f in feats:
-        if f == "pho_pt_asym":
+        if f in ISO_CORR_FEATURES:
+            cols.append(ecal_iso_corr(a, "lead" if f.startswith("pho1") else "sublead"))
+        elif f in CUSTOMID_FEATURES:
+            cols.append(customid_column(a, f))
+        elif f == "pho_pt_asym":
             cols.append((a["pho1Pt_oHm"]-a["pho2Pt_oHm"])/(a["pho1Pt_oHm"]+a["pho2Pt_oHm"]+1e-6))
         elif f == "param":
             cols.append((a["ALP_m"]-mhyp)/a["H_m"])

@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Formal dedicated low-mA (mA=1,2,3) XGBoost with the selected 5-feature set
-(combinatorial-search winner: R(mA1,2,3)=0.99/0.95/1.02, AUC 0.9434).
+"""Production high-mass XGBoost (m_a 4-30; trained on m_a 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30) with the 18
+inputs hza_features.HIGH_FEATURES: no sigma_ietaieta and no ECAL isolation, but H/E, charged-hadron isolation and
+HCAL isolation of both photons (customid_feats.py).
 CPU only (higgs-alp-ana). Trains on the 'train' tree, checks overtraining on the 'test' tree,
-reports R(mA)/AUC, saves model (pkl + json) + feature metadata, and writes an overtraining PDF.
-
-  ALP_calculatedPhotonIso + var_dR_g1g2 + pho1R9 + pho1Pt_oHm + param
+reports R(mA)/AUC, saves model (pkl + json) + feature metadata into the current directory, and writes an
+overtraining PDF.
 """
 import json, pickle
 import numpy as np, xgboost as xgb
-from hza_features import _load, _feat, BASE_VARS, _sideband_reweight, signal_weight, ROOT_DIR
+from hza_features import _load, feature_matrix, HIGH_FEATURES, relerr_extra, _sideband_reweight, signal_weight, ROOT_DIR
 
 LOWM = [4,5,6,7,8,9,10,15,20,25,30]
-FULL16 = BASE_VARS + ["pho_pt_asym", "param"]
-LOWVARS = ["pho1Pt_oHm","pho1R9","pho1IetaIeta55","pho1PIso_noCorr","pho2Pt_oHm","pho2R9","pho2IetaIeta55","pho2PIso_noCorr","ALP_calculatedPhotonIso","var_dR_Za","var_dR_g1g2","var_dR_g1Z","var_PtaOverMh","H_pt_oHm","pho_pt_asym"]
-FEATS = LOWVARS + ["param"]
-IDX = [FULL16.index(n) for n in FEATS]
+FEATS = list(HIGH_FEATURES)
+RAW = relerr_extra(FEATS)   # raw branches the derived inputs are built from
+EXTRA = ["Z_m", "event"] + RAW
 OUT = "model_Za_BDT_highmass_run3"
 PLOT = "plots_highmass/overtrain_highmass_run3.pdf"   # quick-look only; the AN plot (with CMS label) is made by plot_overtrain_highmass.py
 
@@ -43,12 +42,12 @@ def ks_capped(x1,w1,x2,w2,cap=4000,reps=25,seed=0):
     return float(np.median(ps))
 
 def build(tree, n_sig=None, n_bkg=600000):
-    sig = {m: _load(f"{ROOT_DIR}/mA_M{m}/run3.root", tree, n_sig, extra=["Z_m", "event"]) for m in LOWM}
-    bk  = _load(f"{ROOT_DIR}/All_Bkg/run3.root", tree, n_bkg, extra=["Z_m", "event"])
-    Xs = np.vstack([_feat(sig[m], m)[:, IDX] for m in LOWM])
+    sig = {m: _load(f"{ROOT_DIR}/mA_M{m}/run3.root", tree, n_sig, extra=EXTRA) for m in LOWM}
+    bk  = _load(f"{ROOT_DIR}/All_Bkg/run3.root", tree, n_bkg, extra=EXTRA)
+    Xs = np.vstack([feature_matrix(sig[m], m, FEATS) for m in LOWM])
     ws = np.concatenate([np.clip(signal_weight(sig[m], m), 0, None) for m in LOWM])  # signal: factor x sideband reweight
     bhyp = np.random.default_rng(1).choice(LOWM, size=len(bk["H_m"]))
-    Xb = _feat(bk, 0); Xb[:, FULL16.index("param")] = (bk["ALP_m"] - bhyp) / bk["H_m"]; Xb = Xb[:, IDX]
+    Xb = feature_matrix(bk, bhyp, FEATS)
     wb = np.clip(bk["factor"] * _sideband_reweight(bk), 0, None)
     X = np.vstack([Xs, Xb]); y = np.concatenate([np.ones(len(Xs)), np.zeros(len(Xb))])
     w = np.concatenate([ws * (wb.sum()/ws.sum()), wb])
@@ -61,12 +60,12 @@ clf = xgb.XGBClassifier(max_depth=4, n_estimators=300, learning_rate=0.1, subsam
 clf.fit(Xtr, ytr, sample_weight=wtr)
 
 # --- R(mA) on inclusive background, AUC + overtraining on test tree ---
-bk_in = _load(f"{ROOT_DIR}/All_Bkg/run3.root", "inclusive")
+bk_in = _load(f"{ROOT_DIR}/All_Bkg/run3.root", "inclusive", extra=RAW)
 Hmb = bk_in["H_m"]; wBe = np.clip(bk_in["factor"], 0, None)
 peak = (Hmb > 120) & (Hmb < 130); frac = wBe[peak].sum()/wBe.sum()
 R = {}
 for m in LOWM:
-    s = clf.predict_proba(_feat(bk_in, m)[:, IDX])[:, 1]; thr = wq(s, wBe, 1-0.002); p = s > thr
+    s = clf.predict_proba(feature_matrix(bk_in, m, FEATS))[:, 1]; thr = wq(s, wBe, 1-0.002); p = s > thr
     R[m] = float((wBe[p&peak].sum()/wBe[p].sum())/frac) if wBe[p].sum()>0 else float("nan")
 
 print("[build] test (overtraining) ...")

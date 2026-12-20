@@ -26,6 +26,9 @@ if str(HZA_MVA_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(HZA_MVA_SCRIPTS_DIR))
 
 from sideband_reweight import load_sideband_reweighter
+from photon_iso import iso_corr_columns, ISO_CORR_FEATURES, ISO_CORR_RAW
+from customid_feats import CUSTOMID_FEATURES, CUSTOMID_RAW, customid_column
+from mc_weight import mc_weights   # weight = weight_central_no_lumi / nomatch factors * LUMI[era] (see mc_weight.py)
 
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
@@ -645,12 +648,15 @@ MVA_FEATURE_COLUMNS = [
     "param",
 ]
 
-# Feature order for the two _oHm models (must match training: hza_features.FULL16 / the low set).
+# Feature order for the two _oHm models (must match training: hza_features.HIGH_FEATURES / the low set).
+# High-mass model = customid: no sigma_ietaieta and no ECAL isolation; H/E, charged-hadron isolation and HCAL isolation
+# of both photons (customid_feats.py, built in decorate()). pho{1,2}PIso_corr is still written but no model reads it.
 HIGH_FEATURE_COLUMNS = [
-    "pho1Pt_oHm", "pho1R9", "pho1IetaIeta55", "pho1PIso_noCorr",
-    "pho2Pt_oHm", "pho2R9", "pho2IetaIeta55", "pho2PIso_noCorr",
+    "pho1Pt_oHm", "pho1R9", "pho2Pt_oHm", "pho2R9",
     "ALP_calculatedPhotonIso", "var_dR_Za", "var_dR_g1g2", "var_dR_g1Z",
-    "var_PtaOverMh", "H_pt_oHm", "pho_pt_asym", "param",
+    "var_PtaOverMh", "H_pt_oHm", "pho_pt_asym",
+    "pho1_hoe", "pho1_chiso", "pho1_hcaliso", "pho2_hoe", "pho2_chiso", "pho2_hcaliso",
+    "param",
 ]
 # Low-mass model = low_swapPt_relE2 (input-variable search): pho1Pt_oHm replaced by the
 # sub-leading-photon sigma_E/E (pho2_relEerr, built in decorate()); m_a = 1, 2, 3 signal trained in 115-133 GeV (low_relE2_w123).
@@ -791,6 +797,10 @@ def decorate(data):
     data['pho2_relEerr'] = pho2_rel_eerr(data)
     data['var_dR_Za'] = data.apply(lambda x: compute_dR_Z_ALP(x), axis=1)
     data['var_dR_g1g2'] = data.apply(lambda x: compute_dR_g1_g2(x), axis=1) 
+    for name, values in iso_corr_columns(data).items():   # needs var_dR_g1g2 and fixedGridRhoAll
+        data[name] = values
+    for name in CUSTOMID_FEATURES:                           # high-mass inputs (customid_feats.CUSTOMID_RAW)
+        data[name] = customid_column(data, name)
     data['var_dR_g1Z'] = data.apply(lambda x: compute_dR_Z_g1(x), axis=1) 
     
     data = add_mva_scores(data)
@@ -806,9 +816,14 @@ def decorate(data):
     data['var_MhMa'] = data.H_mass + data.ALP_mass
     data['var_MhMZ'] = data.H_mass + data.Z_mass
 
-    # data['weight'] = data.weight_central
-    data['weight'] = data.weight_central
-    data['factor'] = data.weight_central
+    # weight: built in main() by mc_weights() for simulation (luminosity applied here, unmatched-lepton factors
+    # divided out); data keep weight_central
+    if 'weight_p2root' in data.columns:
+        data['weight'] = data['weight_p2root']
+        data = data.drop(columns=['weight_p2root'])
+    else:
+        data['weight'] = data.weight_central
+    data['factor'] = data['weight']
     data['is_center'] = data.apply(lambda x: compute_is_center(x), axis=1)
 
     # --- HZgamma ggF-style variables (2026-06-15): lepton/angular/jet info that is
@@ -958,6 +973,10 @@ def main():
 
     data = pd.read_parquet(args.input)
     data = ensure_za_compatibility(data)
+    mcw = mc_weights(data, args.input)
+    if mcw is not None:
+        data['weight_p2root'], data['weight_no_lumi'], info = mcw
+        print("MC weight:", info)
     initial_events += data.shape[0]
     #data = preprocess(data)
     data = preselect(data) #TODO add cutflow

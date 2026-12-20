@@ -3,7 +3,8 @@
 Parque2Root_BDT.py writes FINGERPRINT_KEY (a JSON string: file, md5 and features of the low- and high-mass models)
 into every scored file. check_scored_file() compares it with the models installed now (HZaMVA/using). A file written
 before the fingerprint existed is checked by recomputing the 30 scores of its first N events with the installed models
-(Parque2Root_BDT.add_mva_scores; pho2_relEerr rebuilt from the raw photon branches when the file does not store it)
+(Parque2Root_BDT.add_mva_scores; pho2_relEerr rebuilt from the raw photon branches when the file does not store it,
+pho{1,2}PIso_corr always rebuilt from the raw branches with photon_iso.py)
 and comparing them with the stored ones. A mismatch raises ScoreProvenanceError: the downstream MVA cut would
 otherwise select events with the scores of another model (sandbox copies hold the search high-mass model; the
 production m_a 1-3 scores changed with the relE2 deployment).
@@ -144,9 +145,11 @@ def check_scored_file(path, tree="inclusive", n_check=2000):
         feats = set(P.HIGH_FEATURE_COLUMNS + P.LOW_FEATURE_COLUMNS) - {"param", "pho_pt_asym"}
         keys = set(t.keys())
         raw = {"ALP_sublead_photon_energyErr", "ALP_sublead_photon_pt", "ALP_sublead_photon_eta"}
-        want = (feats | {"H_mass", "ALP_mass", "pho1Pt_oHm", "pho2Pt_oHm"}) - ({"pho2_relEerr"} - keys)
+        iso = set(P.ISO_CORR_FEATURES) | set(P.CUSTOMID_FEATURES)   # derived inputs, rebuilt below
+        want = (feats | {"H_mass", "ALP_mass", "pho1Pt_oHm", "pho2Pt_oHm"}) - ({"pho2_relEerr"} - keys) - iso
         if "pho2_relEerr" not in keys:
             want |= raw
+        want |= set(P.ISO_CORR_RAW) | set(P.CUSTOMID_RAW)
         missing = sorted(want - keys)
         if missing:
             raise ScoreProvenanceError("%s:%s cannot be checked: no fingerprint and missing %s" % (path, tree, missing))
@@ -154,6 +157,10 @@ def check_scored_file(path, tree="inclusive", n_check=2000):
         a = t.arrays(sorted(want) + scores, library="pd", entry_stop=n)
     if "pho2_relEerr" not in a.columns:
         a["pho2_relEerr"] = P.pho2_rel_eerr(a)
+    for name, values in P.iso_corr_columns(a).items():
+        a[name] = values
+    for name in P.CUSTOMID_FEATURES:
+        a[name] = P.customid_column(a, name)
     rec = P.add_mva_scores(a[sorted(feats | {"H_mass", "ALP_mass", "pho1Pt_oHm", "pho2Pt_oHm"})])
     for c in scores:
         s = a[c].to_numpy(dtype=float)

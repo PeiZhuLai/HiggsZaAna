@@ -2,12 +2,8 @@
   "features": [
     "pho1Pt_oHm",
     "pho1R9",
-    "pho1IetaIeta55",
-    "pho1PIso_noCorr",
     "pho2Pt_oHm",
     "pho2R9",
-    "pho2IetaIeta55",
-    "pho2PIso_noCorr",
     "ALP_calculatedPhotonIso",
     "var_dR_Za",
     "var_dR_g1g2",
@@ -15,6 +11,12 @@
     "var_PtaOverMh",
     "H_pt_oHm",
     "pho_pt_asym",
+    "pho1_hoe",
+    "pho1_chiso",
+    "pho1_hcaliso",
+    "pho2_hoe",
+    "pho2_chiso",
+    "pho2_hcaliso",
     "param"
   ],
   "masses": [
@@ -31,20 +33,19 @@
     30
   ],
   "R": {
-    "4": 0.8766419246921965,
-    "5": 0.9447057665804638,
-    "6": 0.9606277577926196,
-    "7": 1.095397195751271,
-    "8": 0.9888137966421806,
-    "9": 0.9457341164009658,
-    "10": 0.9405631829520197,
-    "15": 1.0551674704762757,
-    "20": 0.9508976869147876,
-    "25": 1.0970171190813283,
-    "30": 1.2780910367514804
+    "4": 1.2341007692177774,
+    "5": 1.1496520280931382,
+    "6": 1.139137102847128,
+    "7": 1.063291630020996,
+    "8": 1.0807901111796159,
+    "9": 1.025642418428873,
+    "10": 1.1431599538315946,
+    "15": 1.0171082167035626,
+    "20": 0.9857055107246206,
+    "25": 0.9075805598420017,
+    "30": 1.294975410189364
   },
-  "auc_test": 0.9846308949571534,
-  "ks_sig": 0.45770363768689837,
-  "ks_bkg": 0.4874976044490702,
-  "model": "XGB depth4/300/lr0.1"
+  "auc_test": 0.9820808867176497,
+  "model": "XGB depth4/300/lr0.1",
+  "inputs_note": "customid: production high-mass inputs without pho{1,2}IetaIeta55 and pho{1,2}PIso_corr, plus H/E, charged-hadron isolation and HCAL isolation of both photons (customid_feats.py)"
 }
