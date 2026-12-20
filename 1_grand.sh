@@ -710,6 +710,7 @@ if [[ "$RUN_FLASHGG_SIGNAL" == "1" ]]; then
     bash "$baseDir/shellScripts/sig_sys/1_runjob_sig_fTest.sh"
     bash "$baseDir/shellScripts/sig_sys/2_runjob_sig_calcPhotonSyst.sh"
     bash "$baseDir/shellScripts/sig_sys/3_runjob_sig_signalFit.sh"
+    bash "$baseDir/shellScripts/sig_sys/3b_rename_sig_ws.sh"   # ele/mu-specific object names -> signalFit/output_named; stops on any failure
     bash "$baseDir/shellScripts/sig_sys/4_runjob_sig_RunPlotter.sh"
     bash "$baseDir/shellScripts/sig_sys/5_runjob_sig_plotEffSigma.sh"
 else
@@ -722,6 +723,7 @@ if [[ "$RUN_FLASHGG_DATACARD" == "1" ]]; then
     cd "$baseDir/Datacard"
     sh 1_runjob_gen_datacard_makeYields.sh
     sh 2_runjob_gen_datacard_makeDatacard.sh
+    bash 2b_apply_naming.sh          # final nuisance names, signal files from signalFit/output_named; stops on any failure
     sh 3_rysn_datacard.sh
 else
     echo_skip "flashggFinalFit: datacard"
@@ -731,8 +733,8 @@ fi
 if [[ "$RUN_FLASHGG_COMBINE_LIMITS" == "1" ]]; then
     echo_step "flashggFinalFit: combine limits"
     cd "$baseDir/Combine"
-    sh 2_text2ws.sh                  # build root_t2w workspaces from per-mA Bernstein multipdf
-    sh 1_makeLimits.sh               # blind expected AsymptoticLimits -> output_combine_results/
+    sh 2_text2ws.sh                  # build root_t2w workspaces and check them against the signal files; stops if any is rejected
+    sh 1_makeLimits.sh               # blind expected AsymptoticLimits from the checked workspaces -> output_combine_results/
     if [[ "$RUN_FLASHGG_OBSERVED_LIMITS" == "1" ]]; then
         sh 1b_makeLimits_observed.sh # observed/UNBLINDED AsymptoticLimits -> output_combine_results_observed/
         sh 1c_significance.sh        # observed LOCAL significance per mA -> output_significance/
