@@ -71,6 +71,20 @@ def run2_custom_photon_id(photons):
     return _run2_wp(3), _run2_wp(2), _run2_wp(1)
 
 
+def ea_region_abs_eta(photons):
+    """|eta| inside the EGM effective-area region of each photon, for region lookup only (region center, not the photon eta).
+    The regions follow the EGM photon ID: supercluster |eta| with edges 0, 1, 1.479, 2, 2.2, 2.3, 2.4, 2.5, lower edge included;
+    barrel or endcap is taken from isScEtaEB / isScEtaEE. Photon.ScEta is set in AnalysisManager (tools/SC_eta.py, as in HZgamma):
+    Photon_superclusterEta where NanoAOD stores it, otherwise computed from the photon direction and the primary vertex.
+    Photons in neither region get 1.5 (no correction, not selected)."""
+    if "ScEta" not in photons.fields:
+        raise RuntimeError("[photon ID] Photon.ScEta is missing (set in AnalysisManager with tools/SC_eta.py)")
+    eta = numpy.abs(photons.ScEta)
+    barrel = ak.where(eta < 1.0, 0.5, 1.2)
+    endcap = ak.where(eta < 2.0, 1.8, ak.where(eta < 2.2, 2.1, ak.where(eta < 2.3, 2.25, ak.where(eta < 2.4, 2.35, 2.45))))
+    return ak.where(photons.isScEtaEB, barrel, ak.where(photons.isScEtaEE, endcap, 1.5))
+
+
 def select_resolved_photons(photons, options, electrons, rho, year, name="none", tagger=None):
     """
     Enforces all photon cuts that are commmon to both
@@ -127,7 +141,8 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
 
     rho_broadcasted, _ = ak.broadcast_arrays(rho, photons.pt)
     rho = rho_broadcasted
-    photon_abs_eta = numpy.abs(photons.eta)
+    # EGM effective-area region. Run 2 takes the photon ID from the VID bitmap and uses no effective areas.
+    photon_abs_eta = ea_region_abs_eta(photons) if int(year) > 2020 else numpy.abs(photons.eta)
 
     # NEW: 若兩個 photon dR < 0.3，計算 PFECalIso 時從 ecalPFClusterIso 扣掉彼此 pt
     # 只修正 ecalPFClusterIso（因為需求點名它），且只在 Run3 ID 計算中使用

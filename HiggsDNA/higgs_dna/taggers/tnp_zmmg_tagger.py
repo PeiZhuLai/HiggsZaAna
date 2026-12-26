@@ -83,6 +83,7 @@ PHOTON_TNP_FIELDS = [
     "pass_phid_custom_tight",
     "hcalPFClusterIso_PUcorr",
     "chiso_PUcorr",
+    "chiso_GeV",
 ]
 
 P4_FIELDS = ["pt", "eta", "phi", "mass"]
@@ -167,6 +168,33 @@ DEFAULT_OPTIONS = {
         ],
     },
 }
+
+
+# Run 2 dimuon triggers and leading-muon pt of the single-muon path, as in za_tagger_resolved.
+# DEFAULT_OPTIONS["trigger"] / single_muon_lead_pt are used for Run 3.
+RUN2_TRIGGERS = {
+    "2016": {
+        "single_muon": ["HLT_IsoMu24", "HLT_IsoTkMu24"],
+        "double_muon": [
+            "HLT_Mu17_TrkIsoVVL_Mu8_TrkIsoVVL",
+            "HLT_Mu17_TrkIsoVVL_TkMu8_TrkIsoVVL",
+            "HLT_Mu17_TrkIsoVVL_Mu8_TrkIsoVVL_DZ",
+            "HLT_Mu17_TrkIsoVVL_TkMu8_TrkIsoVVL_DZ",
+        ],
+    },
+    "2017": {
+        "single_muon": ["HLT_IsoMu27"],
+        "double_muon": [
+            "HLT_Mu17_TrkIsoVVL_Mu8_TrkIsoVVL_DZ_Mass3p8",
+            "HLT_Mu17_TrkIsoVVL_Mu8_TrkIsoVVL_DZ_Mass8",
+        ],
+    },
+    "2018": {
+        "single_muon": ["HLT_IsoMu24"],
+        "double_muon": ["HLT_Mu17_TrkIsoVVL_Mu8_TrkIsoVVL_DZ_Mass3p8"],
+    },
+}
+RUN2_SINGLE_MUON_LEAD_PT = {"2016": 25.0, "2017": 28.0, "2018": 25.0}
 
 
 class TnPZmmgTagger(Tagger):
@@ -278,7 +306,7 @@ class TnPZmmgTagger(Tagger):
         single_trigger_broadcast = ak.broadcast_arrays(single_trigger_cut, dimuon_lead_pt)[0]
         double_trigger_broadcast = ak.broadcast_arrays(double_trigger_cut, dimuon_lead_pt)[0]
         single_muon_pt_cut = (
-            (dimuon_lead_pt > self.options["dimuon"]["single_muon_lead_pt"])
+            (dimuon_lead_pt > RUN2_SINGLE_MUON_LEAD_PT.get(year, self.options["dimuon"]["single_muon_lead_pt"]))
             & (dimuon_sublead_pt > self.options["dimuon"]["single_muon_sublead_pt"])
         )
         double_muon_pt_cut = (
@@ -715,7 +743,8 @@ class TnPZmmgTagger(Tagger):
 
         rho_broadcasted, _ = ak.broadcast_arrays(rho, photons.pt)
         rho = rho_broadcasted
-        photon_abs_eta = numpy.abs(photons.eta)
+        # EGM effective-area region. Run 2 takes the photon ID from the VID bitmap and uses no effective areas.
+        photon_abs_eta = photon_selections.ea_region_abs_eta(photons) if int(year) > 2020 else numpy.abs(photons.eta)
 
         def _apply_quadratic_ea_corr(iso_values, ea_prefix):
             corrected = iso_values
@@ -736,7 +765,10 @@ class TnPZmmgTagger(Tagger):
                 )
             return corrected
 
-        hcalPFClusterIso_PUcorr = photons.hcalPFClusterIso
+        # NanoAODv9 has no PF-cluster isolation; the Run 2 ID is read from the VID bitmap
+        hcalPFClusterIso_PUcorr = (
+            photons.hcalPFClusterIso if int(year) > 2020 else ak.full_like(photons.pt, DUMMY_VALUE)
+        )
         if "pfRelIso03_chg" in photons.fields:
             chiso_PUcorr = photons.pfRelIso03_chg
         elif "pfRelIso03_chg_quadratic" in photons.fields:
@@ -760,7 +792,7 @@ class TnPZmmgTagger(Tagger):
         photons = ak.with_field(photons, photon_selections.charged_iso_gev(photons), "chiso_GeV")
 
         if int(year) < 2020:
-            phid_custom_tight = ak.ones_like(photons.pt)
+            phid_custom_tight = photon_selections.run2_custom_photon_id(photons)[0]["custom"]
         elif int(year) > 2020:
             hoe_barrel_cut = photons.hoe_PUcorr < options["tight_hoe_barrel"]
             hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
@@ -858,7 +890,7 @@ class TnPZmmgTagger(Tagger):
         return self.get_dimuon_trigger_decisions(events)[2]
 
     def get_dimuon_trigger_decisions(self, events):
-        trigger_paths = self.options["trigger"]
+        trigger_paths = RUN2_TRIGGERS.get(self.get_analysis_year(events), self.options["trigger"])
         if isinstance(trigger_paths, dict) and not (
             "single_muon" in trigger_paths or "double_muon" in trigger_paths
         ):

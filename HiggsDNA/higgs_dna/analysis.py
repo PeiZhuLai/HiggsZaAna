@@ -17,6 +17,7 @@ import logging
 import orjson
 # logger = logging.getLogger(__name__)
 from higgs_dna.utils.logger_utils import simple_logger
+from higgs_dna.tools.SC_eta import add_photon_SC_eta
 logger = simple_logger(__name__)
 
 from higgs_dna.samples.sample_manager import SampleManager
@@ -373,6 +374,17 @@ def run_analysis(config):
         # json.dump(job_summary, f_out, sort_keys = True, indent = 4)
         f_out.write(orjson.dumps(job_summary, option=orjson.OPT_SERIALIZE_NUMPY).decode("utf-8"))
     return job_summary
+
+def read_events_zmmg(tree, branches, event_cut, step = 200000):
+    """Read the Z->mumugamma tag-and-probe input in steps, keeping only events with at least two muons and
+    one photon (required by the tagger). Run 2 files hold up to 2M events and need ~6 GB when read whole."""
+    keep = awkward.to_numpy(event_cut) & (tree["nMuon"].array(library = "np") >= 2) & (tree["nPhoton"].array(library = "np") >= 1)
+    parts = [
+        awkward.to_packed(tree.arrays(branches, library = "ak", how = "zip", entry_start = i, entry_stop = i + step)[keep[i:i + step]])
+        for i in range(0, max(tree.num_entries, 1), step)
+    ]
+    return awkward.concatenate(parts) if len(parts) > 1 else parts[0]
+
 
 class AnalysisManager():
     """
@@ -791,6 +803,17 @@ class AnalysisManager():
         return False
 
     @staticmethod
+    def skip_mc_overlap(config):
+        """
+        The Z->mumugamma tag-and-probe takes its FSR photons from the DY sample itself and uses no
+        DY+gamma sample, so the isolated-photon veto would remove the signal (pT > 9-10 GeV).
+        """
+        return any(
+            t.get("tagger") == "TnPZmmgTagger" or t.get("module_name", "").endswith("tnp_zmmg_tagger")
+            for t in config.get("tag_sequence", [])
+        )
+
+    @staticmethod
     def load_events(config):
         """
         Load all branches in ``branches`` from "Events" tree from all nanoAODs in ``files`` into a single zipped ``awkward.Array``.
@@ -863,11 +886,18 @@ class AnalysisManager():
                 duplicated_remove_cut = duplicated_sample_remover.calculate_selection(file, tree)
 
                 trimmed_branches = [x for x in branches if x in tree.keys()]
-                events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
-                events_file = events_file[duplicated_remove_cut]
+                if AnalysisManager.skip_mc_overlap(config):  # zmmg tag-and-probe
+                    events_file = read_events_zmmg(tree, trimmed_branches, duplicated_remove_cut)
+                else:
+                    events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
+                    events_file = events_file[duplicated_remove_cut]
             else:
                 mc_overlap_remover = MCOverlapTagger(is_data=is_data, year=year)
-                overlap_cut = mc_overlap_remover.overlap_selection(file, tree)
+                if AnalysisManager.skip_mc_overlap(config):
+                    logger.info("[AnalysisManager : LoadEvents] MC overlap veto not applied for zmmg tag-and-probe.")
+                    overlap_cut = tree["run"].array(library = "ak") >= 0
+                else:
+                    overlap_cut = mc_overlap_remover.overlap_selection(file, tree)
 
                 trimmed_branches = [x for x in branches if x in tree.keys()]
                 if file_idx == 0:
@@ -875,9 +905,22 @@ class AnalysisManager():
                     if _absent:
                         logger.warning("[AnalysisManager : LoadEvents] %d requested branches are not in the "
                                        "input and are skipped: %s", len(_absent), _absent)
-                events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
-                events_file = events_file[overlap_cut]
-                events_file = attach_lhe_weights(events_file, tree, overlap_cut)
+                if AnalysisManager.skip_mc_overlap(config):  # the LHE weights are not used by the zmmg tag-and-probe
+                    events_file = read_events_zmmg(tree, trimmed_branches, overlap_cut)
+                else:
+                    events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
+                    events_file = events_file[overlap_cut]
+                    events_file = attach_lhe_weights(events_file, tree, overlap_cut)
+
+            # Supercluster eta for the effective-area regions of the Run 3 photon ID (tools/SC_eta.py, as in HZgamma). Not set
+            # when the inputs are not in the branches; photon_selections.ea_region_abs_eta then raises if it is needed.
+            if int(year[:4]) > 2020 and "Photon" in events_file.fields:
+                has_pv = all("PV_" + x in events_file.fields for x in "xyz")
+                if {"isScEtaEB", "isScEtaEE"} <= set(events_file.Photon.fields) and (
+                    has_pv or "superclusterEta" in events_file.Photon.fields
+                ):
+                    pv = awkward.zip({x: events_file["PV_" + x] for x in "xyz"}) if has_pv else None
+                    events_file["Photon"] = add_photon_SC_eta(events_file.Photon, pv)
 
             # Uncalibrated photon pt, kept so the merged tagger can transfer the photon EGM
             # calibration (pt / pt_raw, nominal or the active scale/smearing variation) to the

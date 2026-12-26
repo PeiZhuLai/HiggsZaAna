@@ -2082,7 +2082,8 @@ class ZaTaggerRun3(Tagger):
 
         rho_broadcasted, _ = ak.broadcast_arrays(rho, photons.pt)
         rho = rho_broadcasted
-        photon_abs_eta = numpy.abs(photons.eta)
+        # EGM effective-area region. Run 2 takes the photon ID from the VID bitmap and uses no effective areas.
+        photon_abs_eta = photon_selections.ea_region_abs_eta(photons) if int(year) > 2020 else numpy.abs(photons.eta)
 
         # NEW: 若兩個 photon dR < 0.3，計算 PFECalIso 時從 ecalPFClusterIso 扣掉彼此 pt
         # 只修正 ecalPFClusterIso（因為需求點名它），且只在 Run3 ID 計算中使用

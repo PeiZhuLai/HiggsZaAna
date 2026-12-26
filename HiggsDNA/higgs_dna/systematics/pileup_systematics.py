@@ -18,6 +18,9 @@ PU_REWEIGHTING_FILE = {
     "2023preBPix" : "jsonpog-integration/POG/LUM/2023_Summer23/puWeights.json",
     "2023postBPix" : "jsonpog-integration/POG/LUM/2023_Summer23BPix/puWeights.json",
     "2024" : "higgs_dna/systematics/data/2024_UL/puWeights_BCDEFGHI.json",
+    # same payloads as HZgamma; both reweight the 2024 (Summer24) MC used for these eras
+    "2025" : "higgs_dna/systematics/data/2025_UL/puWeights_2025pp_Golden_Summer24_25ns_69200ub.json",
+    "2026" : "higgs_dna/systematics/data/2026_UL/puWeights_2026BD_Golden_Summer24_25ns_69200ub.json",
 }
 
 PU_CAMPAIGN = {
@@ -30,6 +33,8 @@ PU_CAMPAIGN = {
     "2023preBPix" : "Collisions2023_366403_369802_eraBC_GoldenJson",
     "2023postBPix" : "Collisions2023_369803_370790_eraD_GoldenJson",
     "2024" : "Collisions24_BCDEFGHI_goldenJSON",
+    "2025" : "Collisions25_goldenJSON",
+    "2026" : "Collisions26_goldenJSON",
 }
 
 def pu_reweight_sf(events, year, central_only):
