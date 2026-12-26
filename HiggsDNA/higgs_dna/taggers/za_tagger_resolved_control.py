@@ -16,6 +16,7 @@ logger = simple_logger(__name__)
 from higgs_dna.taggers.tagger import Tagger, NOMINAL_TAG 
 from higgs_dna.utils import awkward_utils, misc_utils
 from higgs_dna.selections import object_selections, lepton_selections, jet_selections, tau_selections, physics_utils
+from higgs_dna.selections import photon_selections
 from higgs_dna.selections import gen_selections
 
 # Run3 Photon cut-based ID
@@ -319,6 +320,7 @@ class ZaTaggerRun3(Tagger):
 
         # NEW: 存 rho 到 events（event-level），方便後續 write_events 輸出
         awkward_utils.add_field(events, "fixedGridRhoAll", ak.fill_none(rho, 0.0), overwrite=True)
+        rho = photon_selections.photon_id_rho(events)  # EGM photon ID effective-area corrections
 
         if not self.is_data:
             self.overlap_removal(events=events)
@@ -839,7 +841,7 @@ class ZaTaggerRun3(Tagger):
         # ------------------------------------------------------------
 
         # Add ALP-related fields
-        for field in ["pt", "eta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
+        for field in ["pt", "eta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "chiso_GeV", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
             if field in ["pt","eta","phi","mass"]:
                 awkward_utils.add_field(
                     events,
@@ -1408,6 +1410,7 @@ class ZaTaggerRun3(Tagger):
         photons = ak.with_field(photons, hcalPFClusterIso_PUcorr, "hcalPFClusterIso_PUcorr")
         photons = ak.with_field(photons, ecalPFClusterIso_PUcorr, "ecalPFClusterIso_PUcorr")
         photons = ak.with_field(photons, chiso_PUcorr, "chiso_PUcorr")
+        photons = ak.with_field(photons, photon_selections.charged_iso_gev(photons), "chiso_GeV")
 
         if int(year) < 2020:
             phid_custom_tight = ak.ones_like(photons.pt) # all true, dummy TODO
@@ -1436,8 +1439,8 @@ class ZaTaggerRun3(Tagger):
             hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
 
             ''' 2. Rho corrected PF charged hadron isolation '''
-            PFChIso_barrel_cut = photons.chiso_PUcorr < options["tight_PFChIso_barrel"]
-            PFChIso_endcap_cut = photons.chiso_PUcorr < options["tight_PFChIso_endcap"]
+            PFChIso_barrel_cut = photons.chiso_GeV < options["tight_PFChIso_barrel"]
+            PFChIso_endcap_cut = photons.chiso_GeV < options["tight_PFChIso_endcap"]
 
             ''' 3. Rho corrected PF HCal isolation '''
             # quadratic EA corrections in Run3 : https://indico.cern.ch/event/1204277/contributions/5064356/attachments/2538496/4369369/CutBasedPhotonID_20221031.pdf
@@ -1586,8 +1589,8 @@ class ZaTaggerRun3(Tagger):
                 hoe_endcap = photons.hoe_PUcorr < options[f"{wp}_hoe_endcap"]
 
                 # PFChIso
-                ch_barrel = photons.chiso_PUcorr < options[f"{wp}_PFChIso_barrel"]
-                ch_endcap = photons.chiso_PUcorr < options[f"{wp}_PFChIso_endcap"]
+                ch_barrel = photons.chiso_GeV < options[f"{wp}_PFChIso_barrel"]
+                ch_endcap = photons.chiso_GeV < options[f"{wp}_PFChIso_endcap"]
 
                 # PFHCalIso (quadratic threshold + EA corrections)
                 c1, c2, c3 = options[f"{wp}_PFHCalIso_barrel"]

@@ -215,6 +215,41 @@
                     "module_name": "higgs_dna.systematics.run2_systematics",
                     "name": "egm_smear_unc_run2_electron"
                 }
+            },
+            "Muon_scale": {
+                "method": "from_branch",
+                "branch_modified": [
+                    "Muon",
+                    "pt"
+                ],
+                "branches": {
+                    "up": [
+                        "Muon",
+                        "scaleUp_pt"
+                    ],
+                    "down": [
+                        "Muon",
+                        "scaleDown_pt"
+                    ]
+                }
+            },
+            "Muon_smear": {
+                "method": "from_branch",
+                "branch_modified": [
+                    "Muon",
+                    "pt"
+                ],
+                "branches": {
+                    "up": [
+                        "Muon",
+                        "smearUp_pt"
+                    ],
+                    "down": [
+                        "Muon",
+                        "smearDown_pt"
+                    ]
+                },
+                "additive": true
             }
         }
     },
@@ -256,6 +291,13 @@
         "Z_lead_lepton_charge",
         "Z_lead_lepton_id",
         "Z_lead_lepton_ptE_error",
+        "Z_lead_lepton_bare_pt",
+        "Z_lead_lepton_bare_eta",
+        "Z_lead_lepton_bare_phi",
+        "Z_lead_lepton_bare_mass",
+        "Z_lead_lepton_fsr_pt",
+        "Z_lead_lepton_fsr_eta",
+        "Z_lead_lepton_fsr_phi",
         "Z_lead_lepton_sip3d",
         "Z_sublead_lepton_pt",
         "Z_sublead_lepton_eta",
@@ -265,6 +307,13 @@
         "Z_sublead_lepton_charge",
         "Z_sublead_lepton_id",
         "Z_sublead_lepton_ptE_error",
+        "Z_sublead_lepton_bare_pt",
+        "Z_sublead_lepton_bare_eta",
+        "Z_sublead_lepton_bare_phi",
+        "Z_sublead_lepton_bare_mass",
+        "Z_sublead_lepton_fsr_pt",
+        "Z_sublead_lepton_fsr_eta",
+        "Z_sublead_lepton_fsr_phi",
         "Z_sublead_lepton_sip3d",
         "Z_noFSR_pt",
         "Z_noFSR_eta",
@@ -312,6 +361,7 @@
         "ALP_lead_photon_ecalPFClusterIso_PUcorr",
         "ALP_lead_photon_chiso",
         "ALP_lead_photon_chiso_PUcorr",
+        "ALP_lead_photon_chiso_GeV",
         "ALP_lead_photon_alliso",
         "ALP_lead_photon_sieip",
         "ALP_lead_photon_etaWidth",
@@ -343,6 +393,7 @@
         "ALP_sublead_photon_ecalPFClusterIso_PUcorr",
         "ALP_sublead_photon_chiso",
         "ALP_sublead_photon_chiso_PUcorr",
+        "ALP_sublead_photon_chiso_GeV",
         "ALP_sublead_photon_alliso",
         "ALP_sublead_photon_sieip",
         "ALP_sublead_photon_etaWidth",
@@ -493,6 +544,7 @@
         "HLT_Mu50",
         "HLT_IsoMu24_eta2p1",
         "Photon_pt",
+        "Photon_eCorr",
         "Photon_eta",
         "Photon_phi",
         "Photon_mass",

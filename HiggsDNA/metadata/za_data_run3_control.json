@@ -33,6 +33,7 @@
     },
     "variables_of_interest": [
         "fixedGridRhoAll",
+        "fixedGridRhoFastjetAll",
         "H_pt",
         "H_eta",
         "H_phi",
@@ -99,6 +100,7 @@
         "ALP_lead_photon_hcalPFClusterIso",
         "ALP_lead_photon_ecalPFClusterIso",
         "ALP_lead_photon_chiso",
+        "ALP_lead_photon_chiso_GeV",
         "ALP_lead_photon_alliso",
         "ALP_lead_photon_sieip",
         "ALP_lead_photon_etaWidth",
@@ -126,6 +128,7 @@
         "ALP_sublead_photon_hcalPFClusterIso",
         "ALP_sublead_photon_ecalPFClusterIso",
         "ALP_sublead_photon_chiso",
+        "ALP_sublead_photon_chiso_GeV",
         "ALP_sublead_photon_alliso",
         "ALP_sublead_photon_sieip",
         "ALP_sublead_photon_etaWidth",
@@ -169,6 +172,7 @@
         "genWeight",
         "Generator_weight",
         "Rho_fixedGridRhoAll",
+        "Rho_fixedGridRhoFastjetAll",
         "Flag_goodVertices",
         "Flag_globalSuperTightHalo2016Filter",
         "Flag_HBHENoiseFilter",
@@ -253,6 +257,8 @@
         "FsrPhoton_relIso03",
         "nFsrPhoton",
         "Muon_pt",
+        "Muon_bsConstrainedPt",
+        "Muon_bsConstrainedPtErr",
         "Muon_eta",
         "Muon_phi",
         "Muon_mass",
@@ -308,6 +314,7 @@
         "run",
         "event",
         "luminosityBlock",
-        "fixedGridRhoAll"
+        "fixedGridRhoAll",
+        "fixedGridRhoFastjetAll"
     ]
 }

@@ -358,6 +358,7 @@ class ZaTaggerRun3(Tagger):
 
         # NEW: 存 rho 到 events（event-level），方便後續 write_events 輸出
         awkward_utils.add_field(events, "fixedGridRhoAll", ak.fill_none(rho, 0.0), overwrite=True)
+        rho = photon_selections.photon_id_rho(events)  # EGM photon ID effective-area corrections
 
         if not self.is_data:
             self.overlap_removal(events=events)
@@ -826,7 +827,13 @@ class ZaTaggerRun3(Tagger):
             muons_nosip3d = ak.with_field(muons_nosip3d, ak.ones_like(muons_nosip3d.pt) * 13, "id")
 
         # leptons ptE_error
-        electrons = ak.with_field(electrons, electrons.energyErr, "ptE_error")
+        # sigma_pT: Run 3 = ptErr of electron_scale_smear_run3 (smearing term included); Run 2
+        # NanoAODv9 energyErr is already post-correction, sigma_pT = sigma_E * sin(theta)
+        electrons = ak.with_field(
+            electrons,
+            electrons.ptErr if "ptErr" in electrons.fields else electrons.energyErr / numpy.cosh(electrons.eta),
+            "ptE_error",
+        )
         muons = ak.with_field(muons, muons.ptErr, "ptE_error")
         if muons_iso04 is not None:
             muons_iso04 = ak.with_field(muons_iso04, muons_iso04.ptErr, "ptE_error")
@@ -1163,6 +1170,14 @@ class ZaTaggerRun3(Tagger):
                 ak.fill_none(getattr(z_cand_noFSR.SubleadLepton, field), DUMMY_VALUE)
             )
 
+        # Inputs of the Z refit done at the p2root step (Parquet2Rootfile/z_refit.py): the leptons of
+        # the selected Z before the FSR recovery and the FSR photon assigned to each (pt = 0 if none).
+        # Z_noFSR_* cannot be used for this, it may come from another lepton pair.
+        for leg, lep in (("lead", z_cand.LeadLepton), ("sublead", z_cand.SubleadLepton)):
+            for field in ("bare_pt", "bare_eta", "bare_phi", "bare_mass", "fsr_pt", "fsr_eta", "fsr_phi"):
+                awkward_utils.add_field(
+                    events, f"Z_{leg}_lepton_{field}", ak.fill_none(getattr(lep, field), DUMMY_VALUE))
+
         # Z mass-constraint refit 輸出（leptons + muon FSR；ALP/photon 不變）
         for field in ["pt", "eta", "phi", "mass"]:
             awkward_utils.add_field(
@@ -1252,7 +1267,7 @@ class ZaTaggerRun3(Tagger):
         # ------------------------------------------------------------
 
         # Add ALP-related fields
-        for field in ["pt", "eta", "costheta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
+        for field in ["pt", "eta", "costheta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "chiso_GeV", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
             if field in ["pt","eta","costheta","phi","mass"]:
                 awkward_utils.add_field(
                     events,

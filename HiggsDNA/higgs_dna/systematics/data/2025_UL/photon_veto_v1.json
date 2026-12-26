@@ -1,0 +1,1124 @@
+{
+    "schema_version": 2,
+    "description": "These are the photon ID, Pixel veto and CSEV Scale Factors (nominal, up or down) for 2024Prompt dataset. Each kind of scale factors, depend on the chosen working point, some other quantities. More information is below! Please keep in the mind that if your analysis is sensitive to high pT photons (>500 GeV), please refer https://twiki.cern.ch/twiki/bin/view/CMS/EGMPhotonIDHighPtPhotons",
+    "corrections": [
+        {
+            "name": "Photon-CSEV-SF",
+            "description": "These are the Photon CSEV Scale Factors (nominal, up or down) for 2024Prompt dataset. They are available for the cut-based and MVA IDs. For each working point of choice, they are dependent on the photon pseudorapidity and R9.",
+            "version": 2,
+            "inputs": [
+                {
+                    "name": "year",
+                    "type": "string",
+                    "description": "year/scenario: example 2016preVFP, 2017 etc"
+                },
+                {
+                    "name": "ValType",
+                    "type": "string",
+                    "description": "sf/sfup/sfdown (sfup = sf + syst, sfdown = sf - syst) "
+                },
+                {
+                    "name": "WorkingPoint",
+                    "type": "string",
+                    "description": "Working Point of choice : Loose, Medium etc."
+                },
+                {
+                    "name": "eta",
+                    "type": "real",
+                    "description": "supercluster eta"
+                },
+                {
+                    "name": "R9",
+                    "type": "real",
+                    "description": "supercluster R9"
+                }
+            ],
+            "output": {
+                "name": "weight",
+                "type": "real",
+                "description": "value of scale factor (nominal, up or down)"
+            },
+            "data": {
+                "nodetype": "category",
+                "input": "year",
+                "content": [
+                    {
+                        "key": "2024Prompt",
+                        "value": {
+                            "nodetype": "category",
+                            "input": "ValType",
+                            "content": [
+                                {
+                                    "key": "sf",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8920856714248657,
+                                                        0.9228094816207886,
+                                                        0.9473872780799866,
+                                                        0.9772152900695801,
+                                                        0.8920856714248657,
+                                                        0.9228094816207886
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8916411399841309,
+                                                        0.9200066924095154,
+                                                        0.9483356475830078,
+                                                        0.9779616594314575,
+                                                        0.8916411399841309,
+                                                        0.9200066924095154
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8923307657241821,
+                                                        0.9210035800933838,
+                                                        0.9497676491737366,
+                                                        0.9788350462913513,
+                                                        0.8923307657241821,
+                                                        0.9210035800933838
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9054746031761169,
+                                                        0.9309170246124268,
+                                                        0.9539662003517151,
+                                                        0.979654848575592,
+                                                        0.9054746031761169,
+                                                        0.9309170246124268
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9022510051727295,
+                                                        0.9273251295089722,
+                                                        0.9526082873344421,
+                                                        0.9787095785140991,
+                                                        0.9022510051727295,
+                                                        0.9273251295089722
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "key": "sfup",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9044665405526757,
+                                                        0.9304293771274388,
+                                                        0.9577735811471939,
+                                                        0.982089257799089,
+                                                        0.9044665405526757,
+                                                        0.9304293771274388
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9063900923356414,
+                                                        0.9282918432727456,
+                                                        0.9588475935161114,
+                                                        0.9830376305617392,
+                                                        0.9063900923356414,
+                                                        0.9282918432727456
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9067070353776217,
+                                                        0.9296080451458693,
+                                                        0.9602665556594729,
+                                                        0.9839788828976452,
+                                                        0.9067070353776217,
+                                                        0.9296080451458693
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9195511555299163,
+                                                        0.9384170696139336,
+                                                        0.9648857954889536,
+                                                        0.9844133332371712,
+                                                        0.9195511555299163,
+                                                        0.9384170696139336
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.9150206353515387,
+                                                        0.9347047810442746,
+                                                        0.9632874820381403,
+                                                        0.9835098194889724,
+                                                        0.9150206353515387,
+                                                        0.9347047810442746
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "key": "sfdown",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8797048022970557,
+                                                        0.9151895861141384,
+                                                        0.9370009750127792,
+                                                        0.9723413223400712,
+                                                        0.8797048022970557,
+                                                        0.9151895861141384
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8768921876326203,
+                                                        0.9117215415462852,
+                                                        0.9378237016499043,
+                                                        0.9728856883011758,
+                                                        0.8768921876326203,
+                                                        0.9117215415462852
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8779544960707426,
+                                                        0.9123991150408983,
+                                                        0.9392687426880002,
+                                                        0.9736912096850574,
+                                                        0.8779544960707426,
+                                                        0.9123991150408983
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8913980508223176,
+                                                        0.92341697961092,
+                                                        0.9430466052144766,
+                                                        0.9748963639140129,
+                                                        0.8913980508223176,
+                                                        0.92341697961092
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8894813749939203,
+                                                        0.9199454779736698,
+                                                        0.941929092630744,
+                                                        0.9739093375392258,
+                                                        0.8894813749939203,
+                                                        0.9199454779736698
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        },
+        {
+            "name": "Photon-PixVeto-SF",
+            "description": "These are the Photon Pixel Veto Scale Factors (nominal, up or down) for 2024Prompt Legacy dataset. They are available for the cut-based and MVA IDs. For each working point of choice, they are dependent on the photon pseudorapidity and R9.",
+            "version": 3,
+            "inputs": [
+                {
+                    "name": "year",
+                    "type": "string",
+                    "description": "year/scenario: example 2016preVFP, 2017 etc"
+                },
+                {
+                    "name": "ValType",
+                    "type": "string",
+                    "description": "sf/sfup/sfdown (sfup = sf + syst, sfdown = sf - syst) "
+                },
+                {
+                    "name": "WorkingPoint",
+                    "type": "string",
+                    "description": "Working Point of choice : Loose, Medium etc."
+                },
+                {
+                    "name": "eta",
+                    "type": "real",
+                    "description": "supercluster eta"
+                },
+                {
+                    "name": "R9",
+                    "type": "real",
+                    "description": "supercluster R9"
+                }
+            ],
+            "output": {
+                "name": "weight",
+                "type": "real",
+                "description": "value of scale factor (nominal, up or down)"
+            },
+            "data": {
+                "nodetype": "category",
+                "input": "year",
+                "content": [
+                    {
+                        "key": "2024Prompt",
+                        "value": {
+                            "nodetype": "category",
+                            "input": "ValType",
+                            "content": [
+                                {
+                                    "key": "sf",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8155903816223145,
+                                                        0.7704843282699585,
+                                                        0.9161447882652283,
+                                                        0.9306641221046448,
+                                                        0.8155903816223145,
+                                                        0.7704843282699585
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.7899890542030334,
+                                                        0.7513335943222046,
+                                                        0.910938024520874,
+                                                        0.9294697046279907,
+                                                        0.7899890542030334,
+                                                        0.7513335943222046
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.7906931638717651,
+                                                        0.7515214085578918,
+                                                        0.9123278260231018,
+                                                        0.930777907371521,
+                                                        0.7906931638717651,
+                                                        0.7515214085578918
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8348667621612549,
+                                                        0.7816062569618225,
+                                                        0.9174296259880066,
+                                                        0.936346709728241,
+                                                        0.8348667621612549,
+                                                        0.7816062569618225
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8257672786712646,
+                                                        0.777698278427124,
+                                                        0.9199140667915344,
+                                                        0.9356147050857544,
+                                                        0.8257672786712646,
+                                                        0.777698278427124
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "key": "sfup",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8377212174236774,
+                                                        0.7951212823390961,
+                                                        0.9286889191716909,
+                                                        0.9382093665190041,
+                                                        0.8377212174236774,
+                                                        0.7951212823390961
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8233429193496704,
+                                                        0.783545758575201,
+                                                        0.9241243321448565,
+                                                        0.9373808763921261,
+                                                        0.8233429193496704,
+                                                        0.783545758575201
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8238724023103714,
+                                                        0.7840267010033131,
+                                                        0.9254002384841442,
+                                                        0.9387540826573968,
+                                                        0.8238724023103714,
+                                                        0.7840267010033131
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8626641482114792,
+                                                        0.8059143405407667,
+                                                        0.9299495881423354,
+                                                        0.9436693363822997,
+                                                        0.8626641482114792,
+                                                        0.8059143405407667
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8478965628892183,
+                                                        0.8009849209338427,
+                                                        0.9326118445023894,
+                                                        0.9429661640897393,
+                                                        0.8478965628892183,
+                                                        0.8009849209338427
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "key": "sfdown",
+                                    "value": {
+                                        "nodetype": "category",
+                                        "input": "WorkingPoint",
+                                        "content": [
+                                            {
+                                                "key": "Loose",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.7934595458209515,
+                                                        0.7458473742008209,
+                                                        0.9036006573587656,
+                                                        0.9231188776902854,
+                                                        0.7934595458209515,
+                                                        0.7458473742008209
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Medium",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.7566351890563965,
+                                                        0.7191214300692081,
+                                                        0.8977517168968916,
+                                                        0.9215585328638554,
+                                                        0.7566351890563965,
+                                                        0.7191214300692081
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "Tight",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.7575139254331589,
+                                                        0.7190161161124706,
+                                                        0.8992554135620594,
+                                                        0.9228017320856452,
+                                                        0.7575139254331589,
+                                                        0.7190161161124706
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA80",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.8070693761110306,
+                                                        0.7572981733828783,
+                                                        0.9049096638336778,
+                                                        0.9290240830741823,
+                                                        0.8070693761110306,
+                                                        0.7572981733828783
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            },
+                                            {
+                                                "key": "MVA90",
+                                                "value": {
+                                                    "nodetype": "multibinning",
+                                                    "inputs": [
+                                                        "eta",
+                                                        "R9"
+                                                    ],
+                                                    "edges": [
+                                                        [
+                                                            "-inf",
+                                                            -1.5,
+                                                            1.5,
+                                                            "inf"
+                                                        ],
+                                                        [
+                                                            0.0,
+                                                            0.96,
+                                                            "inf"
+                                                        ]
+                                                    ],
+                                                    "content": [
+                                                        0.803637994453311,
+                                                        0.7544116359204054,
+                                                        0.9072162890806794,
+                                                        0.9282632460817695,
+                                                        0.803637994453311,
+                                                        0.7544116359204054
+                                                    ],
+                                                    "flow": "error"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }
+    ]
+}

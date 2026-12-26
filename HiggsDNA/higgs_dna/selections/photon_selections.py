@@ -27,6 +27,50 @@ def to_momentum4d(obj):
     return out
 
 
+def photon_id_rho(events):
+    """fixedGridRhoFastjetAll, the rho of the EGM photon-ID effective areas (NanoAOD v9 / v12+ names).
+    Also stored as the event column fixedGridRhoFastjetAll; the taggers' fixedGridRhoAll column is unchanged."""
+    for name in ("Rho_fixedGridRhoFastjetAll", "fixedGridRhoFastjetAll"):
+        if name in events.fields:
+            events["fixedGridRhoFastjetAll"] = events[name]
+            return events[name]
+    raise RuntimeError("[photon ID] fixedGridRhoFastjetAll is missing; add Rho_fixedGridRhoFastjetAll to the branches")
+
+
+def charged_iso_gev(photons):
+    """rho-corrected PF charged-hadron isolation in GeV, the quantity the EGM cut-based ID cuts on.
+    NanoAOD stores it relative to the uncorrected photon pt (pfRelIso03_chg*), hence the pt_raw factor
+    (Photon.pt before scale/smearing, set in AnalysisManager)."""
+    if "pt_raw" not in photons.fields:
+        raise RuntimeError("[photon ID] Photon.pt_raw is missing: cannot convert pfRelIso03_chg to GeV")
+    name = "pfRelIso03_chg_quadratic" if "pfRelIso03_chg_quadratic" in photons.fields else "pfRelIso03_chg"
+    return photons[name] * photons.pt_raw
+
+
+def run2_custom_photon_id(photons):
+    """Run 2 custom photon ID (AN-2020/212): Fall17V2 cut-based without sigma_ietaieta and PF photon
+    isolation, i.e. H/E, PF charged-hadron and PF neutral-hadron isolation, cut by cut from the NanoAODv9
+    Photon_vidNestedWPBitmap. Returns the (tight, medium, loose) dictionaries of photon masks.
+    Shared by the resolved and the merged tagger."""
+    bitmap = photons.vidNestedWPBitmap
+
+    def _vid(i, level):
+        return ((bitmap >> (2 * i)) & 3) >= level
+
+    def _run2_wp(level):
+        hoe, sie, ch, neu, pho = (_vid(i, level) for i in (2, 3, 4, 5, 6))
+        return {
+            "custom": hoe & ch & neu,
+            "custom_extend": hoe & ch & neu & sie,
+            "sieie": sie,
+            "PFECalIso": pho,  # Run 2 counterpart of the ECAL isolation: PF photon isolation
+            "official": hoe & ch & neu & sie & pho,
+            "hoe": hoe, "ch": ch, "neu": neu,
+        }
+
+    return _run2_wp(3), _run2_wp(2), _run2_wp(1)
+
+
 def select_resolved_photons(photons, options, electrons, rho, year, name="none", tagger=None):
     """
     Enforces all photon cuts that are commmon to both
@@ -188,6 +232,7 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
     photons = ak.with_field(photons, hcalPFClusterIso_PUcorr, "hcalPFClusterIso_PUcorr")
     photons = ak.with_field(photons, ecalPFClusterIso_PUcorr, "ecalPFClusterIso_PUcorr")
     photons = ak.with_field(photons, chiso_PUcorr, "chiso_PUcorr")
+    photons = ak.with_field(photons, charged_iso_gev(photons), "chiso_GeV")
 
     # NEW: per-photon ID sub-cut flags used only by the fine a-candidate cutflow
     # decomposition (see za_tagger_resolved.produce_and_select_zgammas). Default to
@@ -207,23 +252,7 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
         # the order MinPt, SCEta, H/E, sigma_ietaieta, charged iso, neutral iso, photon iso;
         # the minimum over the 7 cuts reproduces Photon_cutBased exactly. Its thresholds and
         # rho*EA corrections are those of the Run 2 analysis table.
-        bitmap = photons.vidNestedWPBitmap
-
-        def _vid(i, level):
-            return ((bitmap >> (2 * i)) & 3) >= level
-
-        def _run2_wp(level):
-            hoe, sie, ch, neu, pho = (_vid(i, level) for i in (2, 3, 4, 5, 6))
-            return {
-                "custom": hoe & ch & neu,
-                "custom_extend": hoe & ch & neu & sie,
-                "sieie": sie,
-                "PFECalIso": pho,  # Run 2 counterpart of the ECAL isolation: PF photon isolation
-                "official": hoe & ch & neu & sie & pho,
-                "hoe": hoe, "ch": ch, "neu": neu,
-            }
-
-        t, m, l = _run2_wp(3), _run2_wp(2), _run2_wp(1)
+        t, m, l = run2_custom_photon_id(photons)
         phid_custom_tight = t["custom"]
         phid_custom_extend_tight = t["custom_extend"]
         phid_sieie_tight = t["sieie"]
@@ -256,8 +285,8 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
         hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
 
         ''' 2. Rho corrected PF charged hadron isolation '''
-        PFChIso_barrel_cut = photons.chiso_PUcorr < options["tight_PFChIso_barrel"]
-        PFChIso_endcap_cut = photons.chiso_PUcorr < options["tight_PFChIso_endcap"]
+        PFChIso_barrel_cut = photons.chiso_GeV < options["tight_PFChIso_barrel"]
+        PFChIso_endcap_cut = photons.chiso_GeV < options["tight_PFChIso_endcap"]
 
         ''' 3. Rho corrected PF HCal isolation '''
         # quadratic EA corrections in Run3 : https://indico.cern.ch/event/1204277/contributions/5064356/attachments/2538496/4369369/CutBasedPhotonID_20221031.pdf
@@ -408,8 +437,8 @@ def select_resolved_photons(photons, options, electrons, rho, year, name="none",
             hoe_endcap = photons.hoe_PUcorr < options[f"{wp}_hoe_endcap"]
 
             # PFChIso
-            ch_barrel = photons.chiso_PUcorr < options[f"{wp}_PFChIso_barrel"]
-            ch_endcap = photons.chiso_PUcorr < options[f"{wp}_PFChIso_endcap"]
+            ch_barrel = photons.chiso_GeV < options[f"{wp}_PFChIso_barrel"]
+            ch_endcap = photons.chiso_GeV < options[f"{wp}_PFChIso_endcap"]
 
             # PFHCalIso (quadratic threshold + EA corrections)
             c1, c2, c3 = options[f"{wp}_PFHCalIso_barrel"]

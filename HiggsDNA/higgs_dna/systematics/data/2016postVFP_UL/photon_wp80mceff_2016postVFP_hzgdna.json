@@ -1,0 +1,210 @@
+{
+  "schema_version": 2,
+  "description": "HZG photon wp80 MC efficiency measured from VBF: /VBFHToZG_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17-v1/NANOAODSIM; /VBFHToZG_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17_ext1-v1/NANOAODSIM; /VBFHToZG_ZToLL_M-125_TuneCP5_withDipoleRecoil_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17-v2/NANOAODSIM; WminusH: /WminusH_HToZG_WToAll_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-without_JHUGEN_106X_mcRun2_asymptotic_v17-v2/NANOAODSIM; WplusH: /WplusH_HToZG_WToAll_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-without_JHUGEN_106X_mcRun2_asymptotic_v17-v2/NANOAODSIM; ZH: /ZH_HToZG_ZToAll_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17-v5/NANOAODSIM; ggH: /GluGluHToZG_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17-v1/NANOAODSIM; /GluGluHToZG_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17_ext1-v1/NANOAODSIM; ttH: /ttHToZG_ZToLL_M-125_TuneCP5_13TeV-powheg-pythia8/RunIISummer20UL16NanoAODv9-106X_mcRun2_asymptotic_v17-v2/NANOAODSIM (133 files, 1755969 events, event_sel=zpair, unweighted). Denominator: reco photons pt>10 & (EB|EE) & genPartFlav==1 & drmin>=0.3. Numerator: the above passing the HZG signal-photon selection. Photon pt is raw NanoAOD pt (no scale-and-smearing). Bins with fewer than 100 photons (12 of 48) carry the eta-inclusive value of their pt row.",
+  "corrections": [
+    {
+      "name": "effmc",
+      "description": "wp80 MC efficiency",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "photon pt"
+        },
+        {
+          "name": "eta",
+          "type": "real",
+          "description": "photon eta (signed)"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "effmc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "pt",
+          "eta"
+        ],
+        "edges": [
+          [
+            15.0,
+            20.0,
+            35.0,
+            50.0,
+            100.0,
+            200.0,
+            500.0
+          ],
+          [
+            -2.4,
+            -2.0,
+            -1.5,
+            -0.8,
+            0.0,
+            0.8,
+            1.5,
+            2.0,
+            2.4
+          ]
+        ],
+        "content": [
+          0.7926154466308809,
+          0.7054066418393952,
+          0.7867580981110864,
+          0.8553229916904137,
+          0.8483188558892608,
+          0.7820177476631542,
+          0.730488149734044,
+          0.8194318909705428,
+          0.8723872234125106,
+          0.7815511046826937,
+          0.8309615182277597,
+          0.8796901949899398,
+          0.8782341703031935,
+          0.8210905935944933,
+          0.7851064783370477,
+          0.8544054508414055,
+          0.8883736966811604,
+          0.8239516794011514,
+          0.8529339072811387,
+          0.8962624300406067,
+          0.889025237105387,
+          0.8597747097034942,
+          0.8103018308993505,
+          0.8872559068255789,
+          0.8903017009856554,
+          0.8273070310152069,
+          0.8541376585066386,
+          0.8820628718901019,
+          0.8870004858818338,
+          0.8751442354193907,
+          0.8479144563218333,
+          0.8524019700607955,
+          0.8518958106752462,
+          0.8518958106752462,
+          0.8452026375251557,
+          0.8869686011449055,
+          0.8512902436935516,
+          0.8295518417261605,
+          0.8518958106752462,
+          0.8518958106752462,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559,
+          0.7349730250806559
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "systmc",
+      "description": "binomial statistical uncertainty",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "photon pt"
+        },
+        {
+          "name": "eta",
+          "type": "real",
+          "description": "photon eta (signed)"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "systmc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "pt",
+          "eta"
+        ],
+        "edges": [
+          [
+            15.0,
+            20.0,
+            35.0,
+            50.0,
+            100.0,
+            200.0,
+            500.0
+          ],
+          [
+            -2.4,
+            -2.0,
+            -1.5,
+            -0.8,
+            0.0,
+            0.8,
+            1.5,
+            2.0,
+            2.4
+          ]
+        ],
+        "content": [
+          0.011823295644661978,
+          0.010597940261275023,
+          0.006553395787899321,
+          0.004425602951327514,
+          0.004549396127731641,
+          0.006579974400386731,
+          0.010376643347411209,
+          0.011050851603518003,
+          0.00625993578006671,
+          0.005479758242824198,
+          0.0030147012312615943,
+          0.0020234861707405065,
+          0.0020248037396417146,
+          0.0030712723763365295,
+          0.005503494943477332,
+          0.006662085571180141,
+          0.014101258815805599,
+          0.010802571812997014,
+          0.005597663823536189,
+          0.003743657833929482,
+          0.003838693864610977,
+          0.005542721448002397,
+          0.011275734435119217,
+          0.013464522297041422,
+          0.023114869327680497,
+          0.016010665447004933,
+          0.007998705846581675,
+          0.005697442612660845,
+          0.005607651880662928,
+          0.007631251616917582,
+          0.015243294593637262,
+          0.025580446976975736,
+          0.011580439163135205,
+          0.011580439163135205,
+          0.02928668154687039,
+          0.019475262226684206,
+          0.021685189251678772,
+          0.030258157862728927,
+          0.011580439163135205,
+          0.011580439163135205,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439,
+          0.0591311708090439
+        ],
+        "flow": "clamp"
+      }
+    }
+  ]
+}

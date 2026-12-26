@@ -882,15 +882,24 @@ photon_scale_FILE = {
     "2022postEE" : "jsonpog-integration/POG/EGM/2022_Summer22EE/photonSS_EtDependent.json",
     "2023preBPix" : "jsonpog-integration/POG/EGM/2023_Summer23/photonSS_EtDependent.json",
     "2023postBPix" : "jsonpog-integration/POG/EGM/2023_Summer23BPix/photonSS_EtDependent.json",
-    "2024" : "jsonpog-integration/POG/EGM/2024_Summer24/photonSS_EtDependent.json"
+    "2024" : "jsonpog-integration/POG/EGM/2024_Summer24/photonSS_EtDependent.json",
+    # official EGM payloads (same files n2p and HZgamma use; not yet in jsonpog-integration)
+    "2025" : "higgs_dna/systematics/data/2025_UL/photonSS_EtDependent_v1.json",
+    "2026" : "higgs_dna/systematics/data/2026_UL/photonSS_EtDependent_2026.json",
 }
+
+# eras whose payload has the 2024 layout: compound "Scale"(syst, run, ScEta, r9, pt, seedGain)
+# and EGMSmearAndSyst_PhoPT_<era>(syst, pt, r9, ScEta) with signed ScEta
+EGM_SS_2024_LAYOUT = ("2024", "2025", "2026")
 
 smear_names = {
     "2022preEE" : "EGMSmearAndSyst_PhoPTsplit_2022preEE",
     "2022postEE" : "EGMSmearAndSyst_PhoPTsplit_2022postEE",
     "2023preBPix" : "EGMSmearAndSyst_PhoPTsplit_2023preBPIX",
     "2023postBPix" : "EGMSmearAndSyst_PhoPTsplit_2023postBPIX",
-    "2024" : "EGMSmearAndSyst_PhoPT_2024"
+    "2024" : "EGMSmearAndSyst_PhoPT_2024",
+    "2025" : "EGMSmearAndSyst_PhoPT_2025",
+    "2026" : "EGMSmearAndSyst_PhoPT_2026",
 }
 
 scale_names = {
@@ -899,6 +908,8 @@ scale_names = {
     "2023preBPix" : "EGMScale_Compound_Pho_2023preBPIX",
     "2023postBPix" : "EGMScale_Compound_Pho_2023postBPIX",
     "2024" : "Scale",  # fix: compound_corrections.name in 2024 JSON is "Scale"
+    "2025" : "Scale",
+    "2026" : "Scale",
 }
 
 def photon_scale_smear_run3(events, year, is_data):
@@ -941,7 +952,7 @@ def photon_scale_smear_run3(events, year, is_data):
     photons_pt = awkward.to_numpy(photons_flattened.pt)
     photons_r9 = awkward.to_numpy(photons_flattened.r9)
     photons_energyerr = awkward.to_numpy(photons_flattened.energyErr)
-    photons_smear_eta = photons_scEta if year == "2024" else photons_AbsScEta
+    photons_smear_eta = photons_scEta if year in EGM_SS_2024_LAYOUT else photons_AbsScEta
     photon_pt_min = 10.0
 
     # NEW: log first 10 photon pt before applying corrections
@@ -956,7 +967,7 @@ def photon_scale_smear_run3(events, year, is_data):
         photons_seedGain = awkward.to_numpy(photons_flattened.seedGain)
         run_arr_flattened = numpy.repeat(awkward.to_numpy(events.run), n_photons)
 
-        if year == "2024":
+        if year in EGM_SS_2024_LAYOUT:
             scale = awkward.where(
                 (photons_AbsScEta > 3.0) | (photons_pt < photon_pt_min),
                 awkward.ones_like(photons_pt, dtype=float),

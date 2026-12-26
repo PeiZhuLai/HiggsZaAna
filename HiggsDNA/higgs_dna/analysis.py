@@ -879,6 +879,17 @@ class AnalysisManager():
                 events_file = events_file[overlap_cut]
                 events_file = attach_lhe_weights(events_file, tree, overlap_cut)
 
+            # Uncalibrated photon pt, kept so the merged tagger can transfer the photon EGM
+            # calibration (pt / pt_raw, nominal or the active scale/smearing variation) to the
+            # dR-matched MLPhoton, whose pt comes from raw EB rechit clusters. Run 2 NanoAODv9
+            # stores the calibrated pt and eCorr = calibrated/uncalibrated energy; without eCorr
+            # pt_raw is not set and the merged tagger raises instead of leaving MLPhoton uncalibrated.
+            if "Photon" in events_file.fields and "pt" in events_file.Photon.fields:
+                if int(year[:4]) > 2020:
+                    events_file["Photon", "pt_raw"] = events_file.Photon.pt
+                elif "eCorr" in events_file.Photon.fields:
+                    events_file["Photon", "pt_raw"] = events_file.Photon.pt / events_file.Photon.eCorr
+
             if int(year[:4]) < 2020:
                 # Run 2 UL NanoAODv9: the EGM scale and smearing are already applied to
                 # Electron/Photon pt; muons get the Rochester correction (as in HZgamma).
@@ -886,6 +897,19 @@ class AnalysisManager():
                     raise RuntimeError("[AnalysisManager : LoadEvents] is_data=%s inconsistent with the "
                                        "presence of genWeight" % is_data)
                 events_file = muon_pt_rochester_run2(None, events_file, year)
+                if not is_data:
+                    # Rochester scale / resolution uncertainties (nano2pico definitions, as in HZgamma
+                    # 77c9ecff), stored like the Run 3 ScaRe branches used by the Muon_scale /
+                    # Muon_smear systematics: scale = absolute pt, smear = difference to nominal
+                    # (applied additively).
+                    _mu_counts = awkward.num(events_file.Muon.pt)
+                    _mu_nom = awkward.to_numpy(awkward.flatten(events_file.Muon.pt))
+                    _mu_s = muon_pt_rochester_run2(None, events_file, year, unc_type="Scale", is_correction=False)
+                    _mu_r = muon_pt_rochester_run2(None, events_file, year, unc_type="Resolution", is_correction=False)
+                    events_file["Muon", "scaleUp_pt"] = awkward.unflatten(_mu_s[:, 0], _mu_counts)
+                    events_file["Muon", "scaleDown_pt"] = awkward.unflatten(_mu_s[:, 1], _mu_counts)
+                    events_file["Muon", "smearUp_pt"] = awkward.unflatten(_mu_r[:, 0] - _mu_nom, _mu_counts)
+                    events_file["Muon", "smearDown_pt"] = awkward.unflatten(_mu_r[:, 1] - _mu_nom, _mu_counts)
                 if file_idx == 0:
                     logger.info("[AnalysisManager : LoadEvents] Run 2: Rochester muon correction applied; "
                                 "Muon ptErr is the NanoAODv9 ptErr (no bsConstrainedPtErr in v9).")

@@ -324,7 +324,7 @@ def muon_reco_sf(events, year, central_only, input_collection):
     n_muons = awkward.num(muons)
     muons_flattened = awkward.flatten(muons)
 
-    is_run2 = not year.startswith(("2022", "2023", "2024", "2025"))
+    is_run2 = not year.startswith(("2022", "2023", "2024", "2025", "2026"))
 
     if is_run2:
         with open(misc_utils.expand_path(MUON_RECO_SF_FILE[year][0])) as f:
@@ -947,16 +947,23 @@ electron_scale_FILE = {
     "2022postEE" : "jsonpog-integration/POG/EGM/2022_Summer22EE/electronSS_EtDependent.json",
     "2023preBPix" : "jsonpog-integration/POG/EGM/2023_Summer23/electronSS_EtDependent.json",
     "2023postBPix" : "jsonpog-integration/POG/EGM/2023_Summer23BPix/electronSS_EtDependent.json",
-    "2024" : "jsonpog-integration/POG/EGM/2024_Summer24/electronSS_EtDependent.json"
+    "2024" : "jsonpog-integration/POG/EGM/2024_Summer24/electronSS_EtDependent.json",
+    # official EGM payloads (same files n2p and HZgamma use; not yet in jsonpog-integration)
+    "2025" : "higgs_dna/systematics/data/2025_UL/electronSS_EtDependent_v1.json",
+    "2026" : "higgs_dna/systematics/data/2026_UL/electronSS_EtDependent_2026.json",
 }
+
+# eras whose payload has the 2024 layout (compound "Scale" + EGMSmearAndSyst_ElePT_<era>)
+ELECTRON_SS_2024_LAYOUT = ("2024", "2025", "2026")
 
 electron_smear_names = {
     "2022preEE" : "EGMSmearAndSyst_ElePTsplit_2022preEE",
     "2022postEE" : "EGMSmearAndSyst_ElePTsplit_2022postEE",
     "2023preBPix" : "EGMSmearAndSyst_ElePTsplit_2023preBPIX",
     "2023postBPix" : "EGMSmearAndSyst_ElePTsplit_2023postBPIX",
-    "2024" : "EGMSmearAndSyst_ElePT_2024"
-    
+    "2024" : "EGMSmearAndSyst_ElePT_2024",
+    "2025" : "EGMSmearAndSyst_ElePT_2025",
+    "2026" : "EGMSmearAndSyst_ElePT_2026",
 }
 
 electron_scale_names = {
@@ -964,8 +971,19 @@ electron_scale_names = {
     "2022postEE": "EGMScale_Compound_Ele_2022postEE",
     "2023preBPix": "EGMScale_Compound_Ele_2023preBPIX",
     "2023postBPix": "EGMScale_Compound_Ele_2023postBPIX",
-    "2024": "Scale"
+    "2024": "Scale",
+    "2025": "Scale",
+    "2026": "Scale",
 }
+
+def electron_sigma_pt(electrons, pt_raw, pt_corr, rho):
+    """Electron sigma_pT [GeV] as nano2pico / HZgamma "n2p": energyErr * sin(theta), with the
+    smearing width rho added in quadrature and scaled with the pt correction. Flat numpy inputs."""
+    eta = awkward.to_numpy(electrons.eta)
+    err = awkward.to_numpy(electrons.energyErr)
+    sigma_e = numpy.hypot(err, pt_raw * numpy.cosh(eta) * rho)
+    return sigma_e * numpy.where(pt_raw > 0, pt_corr / numpy.where(pt_raw > 0, pt_raw, 1.0), 1.0) / numpy.cosh(eta)
+
 
 def electron_scale_smear_run3(events, year, is_data):
     """
@@ -1001,7 +1019,7 @@ def electron_scale_smear_run3(events, year, is_data):
     electrons_AbsScEta = numpy.abs(electrons_scEta)
     electrons_pt = awkward.to_numpy(electrons_flattened.pt)
     electrons_r9 = awkward.to_numpy(electrons_flattened.r9)
-    electrons_smear_eta = electrons_scEta if year == "2024" else electrons_AbsScEta
+    electrons_smear_eta = electrons_scEta if year in ELECTRON_SS_2024_LAYOUT else electrons_AbsScEta
     electron_pt_min = 10.0
 
     # NEW: log first 10 electron pt before applying corrections (smear/scale)
@@ -1015,7 +1033,7 @@ def electron_scale_smear_run3(events, year, is_data):
 
     if is_data:
         electrons_seedGain = awkward.to_numpy(electrons_flattened.seedGain)
-        if year == "2024":
+        if year in ELECTRON_SS_2024_LAYOUT:
             # FIX: broadcast per-event run to per-electron, then flatten
             run_arr_flattened = awkward.to_numpy(
                 awkward.flatten(awkward.broadcast_arrays(electrons.pt, events["run"])[1])
@@ -1024,7 +1042,7 @@ def electron_scale_smear_run3(events, year, is_data):
             run_arr_flattened = numpy.repeat(awkward.to_numpy(events["run"]), n_electrons)
 
     if is_data:
-        if year == "2024":
+        if year in ELECTRON_SS_2024_LAYOUT:
             # FIX: compound "Scale" expects 6 inputs: syst, run, ScEta, r9, pt, seedGain
             scale = evaluator.compound[electron_scale_names[year]].evaluate(
                 "scale",  # syst
@@ -1083,6 +1101,13 @@ def electron_scale_smear_run3(events, year, is_data):
         corrected_pt = awkward.to_numpy(electrons_pt * scale)
         events["Electron", "corrected_pt"] = awkward.unflatten(corrected_pt, n_electrons)
         events["Electron", "pt"] = awkward.unflatten(corrected_pt, n_electrons)
+        # data are not smeared; the width (at the scaled pt) only enters the error, as nano2pico
+        rho = numpy.where(
+            (electrons_AbsScEta > 3.0) | (electrons_pt < electron_pt_min), 0.0,
+            evaluator[electron_smear_names[year]].evalv("smear", corrected_pt, electrons_r9, electrons_smear_eta),
+        )
+        events["Electron", "ptErr"] = awkward.unflatten(
+            electron_sigma_pt(electrons_flattened, electrons_pt, corrected_pt, rho), n_electrons)
 
         # NEW: pt scale up/down for logging (data)
         corrected_pt_up = awkward.to_numpy(electrons_pt * scale_up)
@@ -1119,6 +1144,9 @@ def electron_scale_smear_run3(events, year, is_data):
     # Central smeared pt
     corrected_pt = awkward.to_numpy(electrons_pt * smear_val)
     events["Electron", "corrected_pt"] = awkward.unflatten(corrected_pt, n_electrons)
+    rho = numpy.where((electrons_AbsScEta > 3.0) | (electrons_pt < electron_pt_min), 0.0, numpy.abs(smear))
+    events["Electron", "ptErr"] = awkward.unflatten(
+        electron_sigma_pt(electrons_flattened, electrons_pt, corrected_pt, rho), n_electrons)
 
     # Calculate smear systematics: store DELTA wrt central corrected_pt (match naming dEsigma*)
     for syst in ["smear_up", "smear_down"]:
@@ -1210,12 +1238,18 @@ def electron_scale_smear_run3(events, year, is_data):
 ### Muon Scale Run3 ###
 ##########################
 
+# MUO ScaRe payload for the beam-spot-constrained muon pt (*_VXBS), md5-identical to HZgamma and
+# nano2pico. It must be paired with Muon_bsConstrainedPt, which muon_scale_smear_run3 uses as input.
+# (muon_scalesmearing.json is the variant for Muon_pt; muon_scale_<era>.json is an older version.)
+# 2026 reuses 2025, as nano2pico and HZgamma do.
 MUON_SCALE_FILE = {
-    "2022preEE" : "higgs_dna/systematics/data/2022preEE_UL/muon_scale_2022preEE.json",
-    "2022postEE" : "higgs_dna/systematics/data/2022postEE_UL/muon_scale_2022postEE.json",
-    "2023preBPix" : "higgs_dna/systematics/data/2023preBPix_UL/muon_scale_2023preBPix.json",
-    "2023postBPix" : "higgs_dna/systematics/data/2023postBPix_UL/muon_scale_2023postBPix.json",
-    "2024" : "higgs_dna/systematics/data/2024_UL/muon_scale_2024.json"
+    "2022preEE" : "higgs_dna/systematics/data/2022preEE_UL/muon_scalesmearing_VXBS.json",
+    "2022postEE" : "higgs_dna/systematics/data/2022postEE_UL/muon_scalesmearing_VXBS.json",
+    "2023preBPix" : "higgs_dna/systematics/data/2023preBPix_UL/muon_scalesmearing_VXBS.json",
+    "2023postBPix" : "higgs_dna/systematics/data/2023postBPix_UL/muon_scalesmearing_VXBS.json",
+    "2024" : "higgs_dna/systematics/data/2024_UL/muon_scalesmearing_VXBS.json",
+    "2025" : "higgs_dna/systematics/data/2025_UL/muon_scalesmearing_VXBS.json",
+    "2026" : "higgs_dna/systematics/data/2025_UL/muon_scalesmearing_VXBS.json",
 }
 
 def muon_scale_smear_run3(events, year, is_data):
@@ -1228,11 +1262,23 @@ def muon_scale_smear_run3(events, year, is_data):
     The correction JSON is expected to be in correctionlib format and contain the
     keys used by MuonScaRe (e.g. a_data/m_data, a_mc/m_mc, cb_params, ...).
 
+    Input pt = Muon_bsConstrainedPt (as nano2pico / HZgamma), matching the VXBS payload. The
+    result is written to Muon.pt; the NanoAOD Muon_pt is kept as Muon.pt_nanoaod, and Muon.ptErr
+    becomes Muon_bsConstrainedPtErr for data and MC alike.
+
     Notes:
       - For MC smearing, we prefer to use event/lumi numbers for deterministic smearing.
         If they are missing, we fall back to sequential indices (still deterministic
         within one pass, but not stable across different skims).
     """
+
+    # No fallback to Muon_pt: it would silently pair the wrong pt with the VXBS payload.
+    absent = [f for f in ("bsConstrainedPt", "bsConstrainedPtErr") if f not in events["Muon"].fields]
+    if absent:
+        raise RuntimeError(
+            "[Lepton Systematics] Muon scale+smear (Run3) needs %s; add Muon_<name> to the "
+            "'branches' list of the analysis config." % absent
+        )
 
     required_fields = [("Muon", "pt"), ("Muon", "eta"), ("Muon", "phi"), ("Muon", "charge"), ("Muon", "nTrackerLayers")]
     if not is_data:
@@ -1250,21 +1296,19 @@ def muon_scale_smear_run3(events, year, is_data):
 
     # Load correction set
     cset_path = misc_utils.expand_path(MUON_SCALE_FILE.get(year, MUON_SCALE_FILE.get(str(year), "")))
+    # fail loudly: returning the uncorrected events here used to let a job finish with no muon
+    # scale/smearing and no scaleUp/Down branches (silent for any flow that skips the EGM step)
     if not cset_path:
-        logger.error("[Lepton Systematics] No MUON_SCALE_FILE entry for year=%s", year)
-        return events
+        raise KeyError("[Lepton Systematics] No MUON_SCALE_FILE entry for year=%s" % year)
+    cset = correctionlib.CorrectionSet.from_file(cset_path)
 
-    try:
-        cset = correctionlib.CorrectionSet.from_file(cset_path)
-    except Exception as e:
-        logger.error("[Lepton Systematics] Failed to load muon corrections from %s: %s", cset_path, str(e))
-        return events
-
+    events["Muon", "pt_nanoaod"] = events["Muon", "pt"]
+    events["Muon", "ptErr"] = events["Muon", "bsConstrainedPtErr"]
     muons = events["Muon"]
     n_muons = awkward.num(muons)
     mu_flat = awkward.flatten(muons)
 
-    pt  = awkward.to_numpy(mu_flat.pt)
+    pt  = awkward.to_numpy(mu_flat.bsConstrainedPt)
     eta = awkward.to_numpy(mu_flat.eta)
     phi = awkward.to_numpy(mu_flat.phi)
     q   = awkward.to_numpy(mu_flat.charge)

@@ -18,6 +18,7 @@ from higgs_dna.taggers.tagger import Tagger, NOMINAL_TAG
 from higgs_dna.utils import awkward_utils, misc_utils
 from higgs_dna.selections import object_selections, lepton_selections, jet_selections, tau_selections, physics_utils
 from higgs_dna.selections import gen_selections
+from higgs_dna.selections import photon_selections
 
 # Run3 Photon cut-based ID
 # H/E Loose
@@ -288,6 +289,31 @@ DEFAULT_OPTIONS = {
 }
 
 
+# Maximum dR between an MLPhoton and the NanoAOD photon whose EGM calibration it inherits.
+MLPHOTON_PHOTON_MATCH_DR = 0.1
+
+# Variables stored for the resolved-ID photon matched to the leading MLPhoton (MLPhoton_lead_idpho_*).
+MLPHOTON_IDPHO_FIELDS = (
+    "pt",
+    "eta",
+    "phi",
+    "r9",
+    "sieie",
+    "sieip",
+    "s4",
+    "etaWidth",
+    "phiWidth",
+    "hoe_PUcorr",
+    "chiso_PUcorr",
+    "chiso_GeV",
+    "hcalPFClusterIso_PUcorr",
+    "ecalPFClusterIso_PUcorr",
+    "energyErr",
+    "energyRaw",
+    "mvaID",
+    "electronVeto",
+)
+
 # Minimum dR between an MLPhoton candidate and any selected lepton.
 #
 # The merged-ML branch had no photon-lepton cleaning at all, while the resolved
@@ -363,6 +389,7 @@ class ZaTaggerRun3(Tagger):
 
         # NEW: 存 rho 到 events（event-level），方便後續 write_events 輸出
         awkward_utils.add_field(events, "fixedGridRhoAll", ak.fill_none(rho, 0.0), overwrite=True)
+        rho = photon_selections.photon_id_rho(events)  # EGM photon ID effective-area corrections
 
         if not self.is_data:
             self.overlap_removal(events=events)
@@ -735,7 +762,13 @@ class ZaTaggerRun3(Tagger):
             muons_nosip3d = ak.with_field(muons_nosip3d, ak.ones_like(muons_nosip3d.pt) * 13, "id")
 
         # leptons ptE_error
-        electrons = ak.with_field(electrons, electrons.energyErr, "ptE_error")
+        # sigma_pT: Run 3 = ptErr of electron_scale_smear_run3 (smearing term included); Run 2
+        # NanoAODv9 energyErr is already post-correction, sigma_pT = sigma_E * sin(theta)
+        electrons = ak.with_field(
+            electrons,
+            electrons.ptErr if "ptErr" in electrons.fields else electrons.energyErr / numpy.cosh(electrons.eta),
+            "ptE_error",
+        )
         muons = ak.with_field(muons, muons.ptErr, "ptE_error")
         if muons_iso04 is not None:
             muons_iso04 = ak.with_field(muons_iso04, muons_iso04.ptErr, "ptE_error")
@@ -798,7 +831,8 @@ class ZaTaggerRun3(Tagger):
 
         # 修正 electrons 和 muons（包含 FSR）
         # electrons_withFSR = self.assign_fsr_photon(electrons, FSRphotons)
-        electrons_withFSR = electrons
+        _ele_zero = ak.zeros_like(electrons.pt)
+        electrons_withFSR = self._attach_refit_fields(electrons, electrons, _ele_zero, _ele_zero, _ele_zero)
         muons_withFSR = self.assign_fsr_photon(muons, FSRphotons)
         z_cands, _, z_ee_cut, z_mumu_cut = self._build_best_z_candidates(
             electrons_withFSR,
@@ -1030,6 +1064,14 @@ class ZaTaggerRun3(Tagger):
                 ak.fill_none(getattr(z_cand_noFSR.SubleadLepton, field), DUMMY_VALUE)
             )
 
+        # Inputs of the Z refit done at the p2root step (Parquet2Rootfile/z_refit.py): the leptons of
+        # the selected Z before the FSR recovery and the FSR photon assigned to each (pt = 0 if none).
+        # Z_noFSR_* cannot be used for this, it may come from another lepton pair.
+        for leg, lep in (("lead", z_cand.LeadLepton), ("sublead", z_cand.SubleadLepton)):
+            for field in ("bare_pt", "bare_eta", "bare_phi", "bare_mass", "fsr_pt", "fsr_eta", "fsr_phi"):
+                awkward_utils.add_field(
+                    events, f"Z_{leg}_lepton_{field}", ak.fill_none(getattr(lep, field), DUMMY_VALUE))
+
         # Make gamma candidate-level cuts
         has_2gamma_cand = (ak.num(photons) >= 2) #& (events.n_iso_photons == 0) # only for dy samples
         # awkward_utils.add_field(events, "pass_1_ALP", ak.fill_none(has_2gamma_cand, False), overwrite=True)
@@ -1102,7 +1144,7 @@ class ZaTaggerRun3(Tagger):
         # ------------------------------------------------------------
 
         # Add ALP-related fields
-        for field in ["pt", "eta", "costheta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
+        for field in ["pt", "eta", "costheta", "phi", "mass", "electronVeto", "energyRaw", "energyErr", "r9", "sieie", "hoe", "hoe_PUcorr", "hcalPFClusterIso", "hcalPFClusterIso_PUcorr", "ecalPFClusterIso", "ecalPFClusterIso_PUcorr", "chiso_PUcorr", "chiso_GeV", "sieip", "etaWidth", "phiWidth", "s4", "trkSumPtHollowConeDR03", "trkSumPtSolidConeDR04", "pfChargedIso", "pfChargedIsoWorstVtx", "esEffSigmaRR", "esEnergyOverRawE", "mvaID"]:
             if field in ["pt","eta","costheta","phi","mass"]:
                 awkward_utils.add_field(
                     events,
@@ -1535,6 +1577,14 @@ class ZaTaggerRun3(Tagger):
         if "MLPhoton" in events.fields:
             ml = events.MLPhoton
 
+            # EGM scale (data) / smearing (MC) for MLPhoton. Its pt comes from raw EB rechit
+            # clusters and gets no correction of its own, so the calibration of the dR-matched
+            # NanoAOD photon, pt / pt_raw, is transferred to it. events.Photon.pt is the nominal
+            # or the active Photon_scale / Photon_smear variation, so the PhotonScale/Smear trees
+            # vary the merged mass too (before this they were identical to nominal). The regressed
+            # MLPhoton mass (m_a, used for the ROI window) is left unchanged.
+            ml = self._calibrate_mlphoton(ml, events.Photon)
+
             # Lepton overlap removal -- mirrors the resolved branch's
             # clean_photon_mask. Without it the Z's own electrons enter as
             # merged photons; see MLPHOTON_LEPTON_MIN_DR above.
@@ -1558,13 +1608,27 @@ class ZaTaggerRun3(Tagger):
 
             for f in ("pt", "eta", "phi", "mass", "massEnergyRatio",
                       "diphotonScore", "monophotonScore", "hadronScore",
-                      "pfIsolation", "r1", "r2", "r3"):
+                      "pfIsolation", "r1", "r2", "r3", "pt_uncalib", "pho_match_dR"):
                 awkward_utils.add_field(
                     events,
                     f"MLPhoton_lead_{f}",
                     ak.fill_none(getattr(ml_lead, f), DUMMY_VALUE),
                     overwrite=True,
                 )
+
+            # Selected photon (resolved photon ID, lepton-cleaned) closest to the leading MLPhoton, for the
+            # merged preselection (dR < MLPHOTON_PHOTON_MATCH_DR) and as BDT inputs. ALP_lead_photon_*
+            # cannot serve: it is filled only for events with two selected photons.
+            _deta = photons.eta - ml_lead.eta
+            _dphi = (photons.phi - ml_lead.phi + numpy.pi) % (2 * numpy.pi) - numpy.pi
+            _dr = numpy.sqrt(_deta ** 2 + _dphi ** 2)
+            _imin = ak.argmin(_dr, axis=1, keepdims=True)
+            id_photon = ak.firsts(photons[_imin])
+            awkward_utils.add_field(
+                events, "MLPhoton_lead_idpho_dR", ak.fill_none(ak.firsts(_dr[_imin]), DUMMY_VALUE), overwrite=True)
+            for f in MLPHOTON_IDPHO_FIELDS:
+                awkward_utils.add_field(
+                    events, f"MLPhoton_lead_idpho_{f}", ak.fill_none(getattr(id_photon, f), DUMMY_VALUE), overwrite=True)
 
             # Diphoton-like multiplicity (score > 0.5) and merged-category flag.
             # Require >=1 (not ==1): the leading MLPhoton is already picked by
@@ -2114,23 +2178,16 @@ class ZaTaggerRun3(Tagger):
         photons = ak.with_field(photons, hcalPFClusterIso_PUcorr, "hcalPFClusterIso_PUcorr")
         photons = ak.with_field(photons, ecalPFClusterIso_PUcorr, "ecalPFClusterIso_PUcorr")
         photons = ak.with_field(photons, chiso_PUcorr, "chiso_PUcorr")
+        photons = ak.with_field(photons, photon_selections.charged_iso_gev(photons), "chiso_GeV")
 
         if int(year) < 2020:
-            phid_custom_tight = ak.ones_like(photons.pt) # all true, dummy TODO
-            phid_official_tight = ak.ones_like(photons.pt) # all true, dummy TODO
-
-            # NEW: 補齊 medium/loose（Run2 先 dummy all-true，避免欄位缺失）
-            phid_custom_mediate = ak.ones_like(photons.pt)
-            phid_custom_extend_mediate = ak.ones_like(photons.pt)
-            phid_sieie_mediate = ak.ones_like(photons.pt)
-            phid_PFECalIso_mediate = ak.ones_like(photons.pt)
-            phid_official_mediate = ak.ones_like(photons.pt)
-
-            phid_custom_loose = ak.ones_like(photons.pt)
-            phid_custom_extend_loose = ak.ones_like(photons.pt)
-            phid_sieie_loose = ak.ones_like(photons.pt)
-            phid_PFECalIso_loose = ak.ones_like(photons.pt)
-            phid_official_loose = ak.ones_like(photons.pt)
+            t, m, l = photon_selections.run2_custom_photon_id(photons)
+            phid_custom_tight, phid_custom_extend_tight = t["custom"], t["custom_extend"]
+            phid_sieie_tight, phid_PFECalIso_tight, phid_official_tight = t["sieie"], t["PFECalIso"], t["official"]
+            phid_custom_mediate, phid_custom_extend_mediate = m["custom"], m["custom_extend"]
+            phid_sieie_mediate, phid_PFECalIso_mediate, phid_official_mediate = m["sieie"], m["PFECalIso"], m["official"]
+            phid_custom_loose, phid_custom_extend_loose = l["custom"], l["custom_extend"]
+            phid_sieie_loose, phid_PFECalIso_loose, phid_official_loose = l["sieie"], l["PFECalIso"], l["official"]
 
         elif int(year) > 2020:
             # ID
@@ -2140,8 +2197,8 @@ class ZaTaggerRun3(Tagger):
             hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
 
             ''' 2. Rho corrected PF charged hadron isolation '''
-            PFChIso_barrel_cut = photons.chiso_PUcorr < options["tight_PFChIso_barrel"]
-            PFChIso_endcap_cut = photons.chiso_PUcorr < options["tight_PFChIso_endcap"]
+            PFChIso_barrel_cut = photons.chiso_GeV < options["tight_PFChIso_barrel"]
+            PFChIso_endcap_cut = photons.chiso_GeV < options["tight_PFChIso_endcap"]
 
             ''' 3. Rho corrected PF HCal isolation '''
             # quadratic EA corrections in Run3 : https://indico.cern.ch/event/1204277/contributions/5064356/attachments/2538496/4369369/CutBasedPhotonID_20221031.pdf
@@ -2288,8 +2345,8 @@ class ZaTaggerRun3(Tagger):
                 hoe_endcap = photons.hoe_PUcorr < options[f"{wp}_hoe_endcap"]
 
                 # PFChIso
-                ch_barrel = photons.chiso_PUcorr < options[f"{wp}_PFChIso_barrel"]
-                ch_endcap = photons.chiso_PUcorr < options[f"{wp}_PFChIso_endcap"]
+                ch_barrel = photons.chiso_GeV < options[f"{wp}_PFChIso_barrel"]
+                ch_endcap = photons.chiso_GeV < options[f"{wp}_PFChIso_endcap"]
 
                 # PFHCalIso (quadratic threshold + EA corrections)
                 c1, c2, c3 = options[f"{wp}_PFHCalIso_barrel"]
@@ -2474,6 +2531,31 @@ class ZaTaggerRun3(Tagger):
         # 回傳：最終 selection mask + 帶 flags 的 photons
         return all_cuts, photons
 
+    @staticmethod
+    def _calibrate_mlphoton(ml, photons):
+        """Scale MLPhoton pt by pt/pt_raw of the nearest NanoAOD photon within
+        MLPHOTON_PHOTON_MATCH_DR; unmatched candidates keep their raw pt (ratio 1).
+        Adds pt_uncalib and pho_match_dR (DUMMY_VALUE when there is no photon)."""
+        if "pt_raw" not in photons.fields:
+            raise RuntimeError(
+                "[za_tagger_merged] Photon.pt_raw is missing, so the MLPhoton EGM calibration "
+                "cannot be applied (set in AnalysisManager before the photon scale/smearing; "
+                "Run 2 needs Photon_eCorr in the branch list)."
+            )
+        pairs = ak.cartesian({"ml": ml, "ph": photons}, axis=1, nested=True)
+        dphi = (pairs.ml.phi - pairs.ph.phi + numpy.pi) % (2 * numpy.pi) - numpy.pi
+        dr = numpy.sqrt((pairs.ml.eta - pairs.ph.eta) ** 2 + dphi ** 2)
+        ratio = ak.where(pairs.ph.pt_raw > 0, pairs.ph.pt / pairs.ph.pt_raw, 1.0)
+        imin = ak.argmin(dr, axis=2, keepdims=True)
+        dr_min = ak.fill_none(ak.firsts(dr[imin], axis=2), DUMMY_VALUE)
+        ratio_min = ak.fill_none(ak.firsts(ratio[imin], axis=2), 1.0)
+        matched = (dr_min >= 0) & (dr_min < MLPHOTON_PHOTON_MATCH_DR)
+        corr = ak.where(matched, ratio_min, 1.0)
+        ml = ak.with_field(ml, ml.pt, "pt_uncalib")
+        ml = ak.with_field(ml, dr_min, "pho_match_dR")
+        ml = ak.with_field(ml, ml.pt * corr, "pt")
+        return ml
+
     def _compute_alp_iso(self, all_photons, alp_cand, dr_cone=0.3):
         """
         使用 ALP 四動量與「所有未經過篩選的 photon（events.Photon）」計算隔離變量：
@@ -2620,7 +2702,8 @@ class ZaTaggerRun3(Tagger):
         
         # ---- 0. 若所有事件都没有 photon，直接返回 ----
         if ak.max(ak.num(fsr_photons)) == 0:
-            return leptons                    # nothing to do
+            zero = ak.zeros_like(leptons.pt)
+            return self._attach_refit_fields(leptons, leptons, zero, zero, zero)
 
         # ---- 1. 确保每个 event 至少有 1 个 “占位 photon” ----
         #    （避免在完全空列表上索引越界）
@@ -2673,4 +2756,15 @@ class ZaTaggerRun3(Tagger):
             "mass"
         )
 
-        return corrected
+        return self._attach_refit_fields(corrected, leptons, best_ph.pt, best_ph.eta, best_ph.phi)
+
+    def _attach_refit_fields(self, leptons_dressed, bare_leptons, fsr_pt, fsr_eta, fsr_phi):
+        """把 Z-refit 所需的 bare 輕子 4-momentum 與指派的 FSR 光子記在輕子上。"""
+        out = ak.with_field(leptons_dressed, bare_leptons.pt,   "bare_pt")
+        out = ak.with_field(out,             bare_leptons.eta,  "bare_eta")
+        out = ak.with_field(out,             bare_leptons.phi,  "bare_phi")
+        out = ak.with_field(out,             bare_leptons.mass, "bare_mass")
+        out = ak.with_field(out, fsr_pt,  "fsr_pt")
+        out = ak.with_field(out, fsr_eta, "fsr_eta")
+        out = ak.with_field(out, fsr_phi, "fsr_phi")
+        return out

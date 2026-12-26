@@ -11,6 +11,7 @@ logger = simple_logger(__name__)
 
 from higgs_dna.utils import awkward_utils, misc_utils
 from higgs_dna.selections import object_selections, lepton_selections
+from higgs_dna.selections import photon_selections
 from higgs_dna.taggers.za_tagger_resolved import ZaTaggerRun3, DEFAULT_OPTIONS as ZA_DEFAULT_OPTIONS
 
 Z_MASS = 91.1876
@@ -77,6 +78,7 @@ class ControlZeeZmmgTagger(ZaTaggerRun3):
             rho = ak.ones_like(events.Photon)
 
         awkward_utils.add_field(events, "fixedGridRhoAll", ak.fill_none(rho, 0.0), overwrite=True)
+        rho = photon_selections.photon_id_rho(events)  # EGM photon ID effective-area corrections
 
         if not self.is_data:
             self.overlap_removal(events=events)

@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 from higgs_dna.taggers.tagger import Tagger
 from higgs_dna.utils import awkward_utils, misc_utils
+from higgs_dna.selections import photon_selections
 
 Z_MASS = 91.1876
 DUMMY_VALUE = -999.0
@@ -198,6 +199,7 @@ class TnPZmmgTagger(Tagger):
             ak.fill_none(rho, 0.0),
             overwrite=True,
         )
+        rho = photon_selections.photon_id_rho(events)
         awkward_utils.add_field(
             events,
             "event_nPV",
@@ -755,6 +757,7 @@ class TnPZmmgTagger(Tagger):
 
         photons = ak.with_field(photons, hcalPFClusterIso_PUcorr, "hcalPFClusterIso_PUcorr")
         photons = ak.with_field(photons, chiso_PUcorr, "chiso_PUcorr")
+        photons = ak.with_field(photons, photon_selections.charged_iso_gev(photons), "chiso_GeV")
 
         if int(year) < 2020:
             phid_custom_tight = ak.ones_like(photons.pt)
@@ -762,8 +765,8 @@ class TnPZmmgTagger(Tagger):
             hoe_barrel_cut = photons.hoe_PUcorr < options["tight_hoe_barrel"]
             hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
 
-            PFChIso_barrel_cut = photons.chiso_PUcorr < options["tight_PFChIso_barrel"]
-            PFChIso_endcap_cut = photons.chiso_PUcorr < options["tight_PFChIso_endcap"]
+            PFChIso_barrel_cut = photons.chiso_GeV < options["tight_PFChIso_barrel"]
+            PFChIso_endcap_cut = photons.chiso_GeV < options["tight_PFChIso_endcap"]
 
             coef_1, coef_2, coef_3 = options["tight_PFHCalIso_barrel"]
             parabola_cut = coef_1 + coef_2 * photons.pt + coef_3 * photons.pt**2

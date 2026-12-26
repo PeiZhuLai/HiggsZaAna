@@ -1,9 +1,13 @@
 #!/bin/bash
 # =============================================================================
 #  1_grand_merged.sh  --  end-to-end pipeline for the LOW-mA MERGED H->Z a
-#                         analysis  (m_a = 0.1 .. 0.9 GeV, a -> single merged
+#                         analysis  (m_a = 0.1 .. 1.0 GeV, a -> single merged
 #                         photon),  built on the flashggFinalFit framework
 #                         (same machinery as the resolved 1_grand.sh).
+#                         m_a = 1 GeV is labelled 1p0 (resolved uses "1" in the
+#                         same Signal/Datacard dirs) and vetoes events with a
+#                         resolved candidate (merged_p2root.py RESOLVED_VETO_TAGS),
+#                         so it can be combined with the resolved m_a = 1.
 #
 #  Physics (per-mA ROI, doc sec.12): fit observable = CMS_hza_mass =
 #  H_merged_ML_mass = m(ll + MLPhoton_lead), recomputed in merged_p2root.py
@@ -13,8 +17,8 @@
 #  Signal = double-CB with lepton/photon shape systematics; background =
 #  data-driven discrete-profiling envelope (RooMultiPdf), fit PER m_a.
 #
-#  Lumi: only 2024 data exists today; the datacard projects to the full Run-3
-#  lumi (2022+2023+2024 = 172.13 fb^-1) via makeYields --lumi (single x1.567).
+#  Lumi: data is 2022+2023+2024 (68 friend files); the signal MC is 2024 only and
+#  is scaled to the Run-3 lumi (172.13 fb^-1) via makeYields --lumi (x1.567).
 #
 #  Chain (mirrors doc/HZa_merged/low_mA_merged_progress.md sec.11):
 #    [0] (opt) produce 2024 merged-selection DATA friend parquet
@@ -30,7 +34,7 @@
 #  Env split: p2root + limit plot use conda `higgs-alp-ana` (uproot/PyROOT);
 #  Tree2WS/signal/bkg/datacard/combine use the flashgg cmsenv.
 #
-#  The earlier standalone-RooFit prototype (fit_signal.py / build_bkg_ws.py /
+#  The earlier standalone-RooFit prototype (MergedAna/archive/: fit_signal.py / build_bkg_ws.py /
 #  ...) still lives under MergedAna/ for fast iteration; it is NOT used here.
 #
 #  Usage:  bash 1_grand_merged.sh
@@ -49,9 +53,14 @@ ROOT_MVACUT="${ROOT_MVACUT:-/eos/cms/store/group/phys_susy/pelai/HZa_merged/root
 # signal and data inputs switch together. A hard-coded default here used to override
 # that switch: the lepclean chain read the OLD signal with the NEW data.
 SIG_ML_DIR="${SIG_ML_DIR:-}"
+# Production and photon selection read by merged_p2root.py: the lepton-cleaned
+# production (old MLPhoton model) and absolute photon isolation < 20 GeV (energy in
+# the 0.3 cone other than the photon; MergedAna/photon_sel_scan/).
+export MERGED_PROD="${MERGED_PROD:-lepclean}"
+export MERGED_PHO_ABSISO_MAX="${MERGED_PHO_ABSISO_MAX:-20}"
 
-# Sub-GeV mass points (flashgg label form, e.g. 0p5 == m_a 0.5 GeV) and channels.
-MASSES="${MASSES:-0p1 0p2 0p3 0p4 0p5 0p6 0p7 0p8 0p9}"
+# Mass points (flashgg label form, e.g. 0p5 == m_a 0.5 GeV, 1p0 == 1 GeV) and channels.
+MASSES="${MASSES:-0p1 0p2 0p3 0p4 0p5 0p6 0p7 0p8 0p9 1p0}"
 LEPS="${LEPS:-ele mu}"
 YEAR="${YEAR:-2024}"
 
@@ -68,10 +77,18 @@ RESOLVED_LIMITS_DIR="${RESOLVED_LIMITS_DIR:-${FLASHGG}/Combine/output_combine_re
 SIG_DIR="${FLASHGG}/Signal"
 BKG_WSDIR="${BKG_WSDIR:-${FLASHGG}/Background/ALP_BkgModel_merged}"
 # bkg fit binaries (fTest_ALP_turnOn, makeBkgPlots_ALP) and their --mass_ALP mode.
-# BKG_MASS_ALP=0 is the merged mode (no resolved mA=1 order caps, open turn-on
-# windows); it needs a build that has it, e.g. BKG_BINDIR=${FLASHGG}/Background_build_merged0/bin.
-BKG_BINDIR="${BKG_BINDIR:-${FLASHGG}/Background/bin}"
-BKG_MASS_ALP="${BKG_MASS_ALP:-1}"
+# BKG_MASS_ALP=0 is the merged mode: open turn-on windows, smearing fixed at 2 GeV,
+# Bernstein orders 4-5 (flashggFinalFit e5db9b4). Background_build_merged0 is the
+# build the merged bias study passed with (10 000 toys, all |pull| < 0.2). The shared
+# Background/ was rebuilt for the resolved review since (Laurent ranges, saturated GOF,
+# GOF binning) and those changes also act at mass_ALP = 0, so moving to it needs a new
+# merged bias study.
+BKG_BINDIR="${BKG_BINDIR:-${FLASHGG}/Background_build_merged0/bin}"
+BKG_MASS_ALP="${BKG_MASS_ALP:-0}"
+# AsymptoticLimits upper edge. Merged limits are r ~ 0.1-0.5; with rMax 1000 the crossing
+# search started far out and missed the global minimum at M0p6. A limit above RMAX/2
+# stops the chain (raise RMAX and rerun).
+RMAX="${RMAX:-5}"
 # per-mA ROI: bkg multipdf + data live per-mA under ${BKG_WSDIR}/<m>/ and
 # ${ROOT_MVACUT}/data/Data_merged_M<m>/ (Stage 4 / Stage 2). BKG_MERGED/DATA_WS
 # (the old single shared paths) are retained only for backward-compat references.
@@ -104,6 +121,13 @@ RUN_PUBLISH="${RUN_PUBLISH:-1}"
 # Blind by default: AsymptoticLimits without --run blind also fits the SR data
 # and writes an observed limit. Set RUN_BLIND=0 only as part of unblinding.
 RUN_BLIND="${RUN_BLIND:-1}"
+
+# Outputs older than this stamp are from an earlier run: the stages write to fixed
+# paths, so an existence check alone passes on a failed stage.
+CHAIN_STAMP=$(mktemp "${MERGED_DIR}/logs/.chain_start.XXXXXX")
+trap 'rm -f "$CHAIN_STAMP"' EXIT
+fresh() { [[ -f "$1" && "$1" -nt "$CHAIN_STAMP" ]]; }
+CHAIN_FAIL=0
 
 echo_step() { echo; echo "==== $* ===="; }
 echo_skip() { echo_step "Skip: $*"; }
@@ -258,7 +282,12 @@ python3 signalFit.py      --mass_ALP ${m} --year ${YEAR}            --channel ${
     done
     run_parallel "${jobs[@]}"
     n=0; for m in $MASSES; do for lep in $LEPS; do
-        [[ -f "${SIG_DIR}/outdir_${lep}/signalFit/output/${m}_CMS-HGG_sigfit_${YEAR}_${lep}_Hm125.root" ]] && n=$((n+1)) || echo "  [WARN] missing signal model M${m} ${lep}"
+        if fresh "${SIG_DIR}/outdir_${lep}/signalFit/output/${m}_CMS-HGG_sigfit_${YEAR}_${lep}_Hm125.root"; then
+            n=$((n+1))
+        else
+            echo "  [ERROR] signal model M${m} ${lep} not written by this run; see ${SIG_DIR}/logs_merged/${m}_${lep}.log"
+            CHAIN_FAIL=1
+        fi
     done; done
     echo "  signal models built: ${n}"
 else
@@ -293,8 +322,9 @@ if [[ "$RUN_BKG" == "1" ]]; then
             --mass_ALP "${BKG_MASS_ALP}" -c 1 --isFlashgg 0 --isData 0 -f data, \
             --mhLow 100 --mhHigh 180 --mhLowBlind 115 --mhHighBlind 135 \
             --gtoys "$GOF_TOYS" > "${bkg_m}/ftest.log" 2>&1
-        if [[ ! -f "${bkg_m}/CMS-HGG_mva_13p6TeV_multipdf.root" ]]; then
-            echo "[ERROR] M${m} bkg multipdf not produced; see ${bkg_m}/ftest.log" >&2; continue
+        if ! fresh "${bkg_m}/CMS-HGG_mva_13p6TeV_multipdf.root"; then
+            echo "[ERROR] M${m} bkg multipdf not produced by this run; see ${bkg_m}/ftest.log" >&2
+            CHAIN_FAIL=1; continue
         fi
         echo "  M${m} bkg multipdf: ${bkg_m}/CMS-HGG_mva_13p6TeV_multipdf.root"
         n_bkg=$((n_bkg+1))
@@ -338,17 +368,36 @@ if [[ "$RUN_DATACARD" == "1" ]]; then
         python3 makeDatacard.py --mass_ALP ${m} --channel leptons --years "${YEAR}" \
             --doSystematics --output "mergedDatacard_${m}" > "${LIMDIR}/makeDatacard_${m}.log" 2>&1
         dc="${DC_OUT}/${m}_pruned_datacard_leptons.txt"
-        [[ -f "$dc" ]] || { echo "  [WARN] M${m} no datacard; skip"; continue; }
+        fresh "$dc" || { echo "  [ERROR] M${m} no datacard from this run; see ${LIMDIR}/makeDatacard_${m}.log"; CHAIN_FAIL=1; continue; }
+        # The ele and mu signal models use identical object names; text2workspace then
+        # gives the mu process the ele yield and coefficients without a warning. Give the
+        # channel-dependent nodes a channel suffix in place (idempotent), then check the
+        # combined workspace against the signal files (resolved: RunText2Workspace.py).
+        : > "${LIMDIR}/rename_${m}.log"; ren_ok=1
+        for lep in $LEPS; do
+            sf="${SIG_DIR}/outdir_${lep}/signalFit/output/${m}_CMS-HGG_sigfit_${YEAR}_${lep}_Hm125.root"
+            python3 "${SIG_DIR}/scripts/rename_channel_nodes.py" "$(dirname "$sf")" "$sf" \
+                >> "${LIMDIR}/rename_${m}.log" 2>&1 || ren_ok=0
+        done
+        if [[ "$ren_ok" != 1 ]]; then
+            echo "  [ERROR] M${m} channel renaming failed; see ${LIMDIR}/rename_${m}.log"; CHAIN_FAIL=1; continue
+        fi
         cd "$DC_OUT"
+        rm -f "ws_${m}_merged.root"
         text2workspace.py "${m}_pruned_datacard_leptons.txt" -o "ws_${m}_merged.root" -m 125 \
             > "${LIMDIR}/t2w_${m}.log" 2>&1
+        if ! python3 "${FLASHGG}/Combine/validate_ws.py" "${m}_pruned_datacard_leptons.txt" "ws_${m}_merged.root" \
+                > "${LIMDIR}/validate_ws_${m}.log" 2>&1; then
+            echo "  [ERROR] M${m} workspace differs from the signal models; see ${LIMDIR}/validate_ws_${m}.log"
+            rm -f "ws_${m}_merged.root"; CHAIN_FAIL=1
+        fi
     done
 else
     echo_skip "merged: datacard"
 fi
 
 # =============================================================================
-#  Stage 6 -- combine: AsymptoticLimits per m_a (MH frozen, rMax 1000)
+#  Stage 6 -- combine: AsymptoticLimits per m_a (MH frozen, rMax ${RMAX})
 # =============================================================================
 if [[ "$RUN_COMBINE" == "1" ]]; then
     echo_step "merged: combine AsymptoticLimits per m_a"
@@ -356,19 +405,25 @@ if [[ "$RUN_COMBINE" == "1" ]]; then
     cd "$DC_OUT"
     for m in $MASSES; do
         ws="ws_${m}_merged.root"
-        [[ -f "$ws" ]] || { echo "  [WARN] M${m} no workspace; skip"; continue; }
+        fresh "$ws" || { echo "  [ERROR] M${m} no workspace from this run; skip"; CHAIN_FAIL=1; continue; }
         blind_args=(); [[ "$RUN_BLIND" == "1" ]] && blind_args=(--run blind)
+        out="higgsCombine_merged_flashgg_M${m}.AsymptoticLimits.mH125.root"
+        rm -f "$out" "${LIMDIR}/${out}"
         combine -M AsymptoticLimits "$ws" -m 125 -n "_merged_flashgg_M${m}" \
-            --freezeParameters MH --rMin 0 --rMax 1000 --rRelAcc 0.01 "${blind_args[@]}" \
-            > "${LIMDIR}/combine_${m}.log" 2>&1
-        mv "higgsCombine_merged_flashgg_M${m}.AsymptoticLimits.mH125.root" "${LIMDIR}/" 2>/dev/null || true
+            --freezeParameters MH --rMin 0 --rMax "$RMAX" --rRelAcc 0.01 "${blind_args[@]}" \
+            > "${LIMDIR}/combine_${m}.log" 2>&1 || true
+        mv "$out" "${LIMDIR}/" 2>/dev/null || true
         # grep finds nothing when combine printed no limit (e.g. the asymptotic NLL scan found
         # no crossing); under set -e that would stop the chain before the remaining m_a.
         med=$(grep "Expected 50" "${LIMDIR}/combine_${m}.log" | sed 's/.*< //' || true)
-        if [[ -n "$med" ]]; then
-            echo "  M${m}  median expected r < ${med}"
+        hi=$(grep "Expected 97.5" "${LIMDIR}/combine_${m}.log" | sed 's/.*< //' || true)
+        if [[ -z "$med" ]]; then
+            echo "  [ERROR] M${m} no limit in ${LIMDIR}/combine_${m}.log"; CHAIN_FAIL=1
+        elif awk -v a="${hi:-$med}" -v r="$RMAX" 'BEGIN{exit !(a > r/2)}'; then
+            echo "  [ERROR] M${m} limit band reaches ${hi:-$med} > RMAX/2 = $(awk -v r="$RMAX" 'BEGIN{print r/2}'); raise RMAX"
+            CHAIN_FAIL=1
         else
-            echo "  [WARN] M${m} no limit in ${LIMDIR}/combine_${m}.log"
+            echo "  M${m}  median expected r < ${med}"
         fi
     done
 else
@@ -384,19 +439,21 @@ if [[ "$RUN_PLOT_LIMITS" == "1" ]]; then
         eval "$(scram unsetenv -sh)" || true
     fi
     activate_pyroot_env
-    masses_csv=$(echo "$MASSES" | sed -E 's/([0-9])p([0-9])/0.\2/g; s/ +/,/g')
+    masses_csv=$(echo $MASSES | sed -E 's/p/./g; s/ +/,/g')        # 0p5 -> 0.5, 1p0 -> 1.0
+    # the full-range plot takes m_a = 1 from the resolved analysis until the two are combined
+    sub_csv=$(echo $MASSES | tr ' ' '\n' | grep '^0p' | sed 's/p/./' | paste -sd,)
+    pattern="higgsCombine_merged_flashgg_M{label}.AsymptoticLimits.mH125.root"
     plot_lumi="$RUN3_LUMI"; [[ "$plot_lumi" == "0" ]] && plot_lumi=109.82
     cd "${FLASHGG}/Plots"
     python3 makeLimitsPlot_lowmA.py \
-        --combine-dir "${LIMDIR}" \
-        --pattern "higgsCombine_merged_flashgg_M0p{i}.AsymptoticLimits.mH125.root" \
+        --combine-dir "${LIMDIR}" --pattern "$pattern" \
         --masses "$masses_csv" --assume-xs "$ASSUME_XS" \
         --lumi "$plot_lumi" --tag lowmA_flashgg_run3 --outdir "${PLOTDIR}"
     # Full-range overlay (merged sub-GeV + resolved >=1 GeV) on one log-x canvas.
     if [[ -n "$RESOLVED_LIMITS_DIR" && -d "$RESOLVED_LIMITS_DIR" ]]; then
         python3 makeLimitsPlot_full.py \
             --merged-dir "${LIMDIR}" --resolved-dir "${RESOLVED_LIMITS_DIR}" \
-            --merged-masses "$masses_csv" --assume-xs "$ASSUME_XS" \
+            --merged-pattern "$pattern" --merged-masses "$sub_csv" --assume-xs "$ASSUME_XS" \
             --lumi "$plot_lumi" --tag full_0p1_30 --outdir "${PLOTDIR}"
     else
         echo "  [INFO] RESOLVED_LIMITS_DIR unset/missing -> skip full-range overlay"
@@ -426,7 +483,11 @@ echo_step "merged pipeline done"
 echo "  signal models : ${SIG_DIR}/outdir_<lep>/signalFit/output/"
 echo "  bkg multipdf  : ${BKG_WSDIR}/<m>/CMS-HGG_mva_13p6TeV_multipdf.root (per-mA ROI)"
 echo "  datacards     : ${DC_OUT}/<m>_pruned_datacard_leptons.txt"
-echo "  limits        : ${LIMDIR}/higgsCombine_merged_flashgg_M0p*.root"
+echo "  limits        : ${LIMDIR}/higgsCombine_merged_flashgg_M<label>.root"
 echo "  limit plot    : ${PLOTDIR}/Limits_XS_lowmA_flashgg_run3.{pdf,png}"
 echo "  published     : ${EOS_RESULTS}/output_plots/${RESULT_TAG}/ , ${EOS_RESULTS}/output_tables/${RESULT_TAG}/"
+if [[ "$CHAIN_FAIL" -ne 0 ]]; then
+    echo "  [ERROR] one or more mass points failed (see the [ERROR] lines above)" >&2
+    exit 3
+fi
 exit "$PUBLISH_RC"

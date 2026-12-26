@@ -2,15 +2,20 @@
 # (RoccoR). The Run-3 muon POG "muonscarekit" (muon_systematics.py:muon_pt_scare)
 # only ships Run-3 JSONs, so Run-2 muons would otherwise get NO momentum
 # correction. This module is a pure numpy/awkward port of the official RoccoR.cc
-# (systematics/roccor/RoccoR.cc + RoccoR20XXUL.txt), central set only (s=0, m=0);
-# the RoccoR uncertainty replicas are negligible vs other HZg systematics (see
-# systematics/roccor/README) and are deferred.
+# (systematics/roccor/RoccoR.cc + RoccoR20XXUL.txt). The correction uses the central
+# set (s=0, m=0); all sets / members are read for the uncertainties (RoccoR::error).
 #
 # Correction (matches PhysicsTools/NanoAODTools muonScaleResProducer.py Run-2 path):
 #   data              : pt_corr = pt * kScaleDT(Q, pt, eta, phi)
 #   MC (gen-matched)  : pt_corr = pt * kSpreadMC(Q, pt, eta, phi, genPt)   [recommended]
 #   MC (not matched)  : pt_corr = pt * kSmearMC(Q, pt, eta, phi, nTrkLayers, u)
 #   pt > 200 GeV      : pt_corr = pt (data and MC; nano2pico mu_producer.cpp:126-136)
+#
+# Uncertainties (MC only, nano2pico mu_producer.cpp:141-166), with sf the MC factor above:
+#   Scale      : pt * sf * (1 +- kScaleDTerror / kScaleDT)
+#   Resolution : pt * (sf +- sign(sf - 1) * kSpreadMCerror)   (kSmearMCerror if not gen-matched)
+#   pt > 200 GeV is not varied: nano2pico puts a +-50% placeholder there, which is not an
+#   uncertainty of the correction and is not copied.
 
 import os
 import logging
@@ -36,12 +41,14 @@ _ROCCOR_FILES = {
 }
 
 _CACHE = {}
+_CACHE_ALL = {}
 
 
 # --------------------------------------------------------------------------- #
-# Parser: read the central set (sys=0, mem=0) of a RoccoR .txt into arrays.
+# Parser: read one set / member (default the central one, sys=0, mem=0) of a
+# RoccoR .txt into arrays. ``lines`` are the header lines plus the data lines.
 # --------------------------------------------------------------------------- #
-def _parse_roccor(path):
+def _parse_roccor(lines, sys_mem=(0, 0)):
     NPHI = None
     DPHI = None
     NETA = None            # CP eta bins (signed)
@@ -56,86 +63,85 @@ def _parse_roccor(path):
     cb_s = cb_a = cb_n = None  # [resEtaBin][trkBin]
     nTrk = None            # [type][resEtaBin][trkBin+1]
 
-    with open(path) as fh:
-        for line in fh:
-            s = line.rstrip("\n")
-            if not s.strip():
-                continue
-            head = s[:4]
-            tok = s.split()
-            if s[:7] == "VERSION":
-                continue
-            if head == "NSET":
-                continue
-            if head == "NMEM":
-                continue
-            if head == "TVAR":
-                continue
-            if head == "RMIN":
-                RMIN = int(tok[1]); continue
-            if head == "RTRK":
-                RTRK = int(tok[1]); continue
-            if head == "RETA":
-                RETA = int(tok[1]); BETA = [float(x) for x in tok[2:2 + RETA + 1]]; continue
-            if head == "CPHI":
-                NPHI = int(tok[1]); DPHI = 2 * _PI / NPHI; continue
-            if head == "CETA":
-                NETA = int(tok[1]); etabin = [float(x) for x in tok[2:2 + NETA + 1]]; continue
+    for line in lines:
+        s = line.rstrip("\n")
+        if not s.strip():
+            continue
+        head = s[:4]
+        tok = s.split()
+        if s[:7] == "VERSION":
+            continue
+        if head == "NSET":
+            continue
+        if head == "NMEM":
+            continue
+        if head == "TVAR":
+            continue
+        if head == "RMIN":
+            RMIN = int(tok[1]); continue
+        if head == "RTRK":
+            RTRK = int(tok[1]); continue
+        if head == "RETA":
+            RETA = int(tok[1]); BETA = [float(x) for x in tok[2:2 + RETA + 1]]; continue
+        if head == "CPHI":
+            NPHI = int(tok[1]); DPHI = 2 * _PI / NPHI; continue
+        if head == "CETA":
+            NETA = int(tok[1]); etabin = [float(x) for x in tok[2:2 + NETA + 1]]; continue
 
-            # data line: sys mem tag ...  -- keep only central set/member
-            sys_, mem_, tag = int(tok[0]), int(tok[1]), tok[2]
-            if sys_ != 0 or mem_ != 0:
-                continue
+        # data line: sys mem tag ...  -- keep only the requested set/member
+        sys_, mem_, tag = int(tok[0]), int(tok[1]), tok[2]
+        if (sys_, mem_) != sys_mem:
+            continue
 
-            # lazy-allocate now that header dims are known
-            if M is None:
-                M = np.ones((2, NETA, NPHI))
-                A = np.zeros((2, NETA, NPHI))
-                X = np.zeros((2, NETA, NPHI))
-                kRes = np.ones((2, RETA))
-                rsPar = np.zeros((3, RETA, RTRK))
-                cb_s = np.ones((RETA, RTRK))
-                cb_a = np.full((RETA, RTRK), 10.0)
-                cb_n = np.full((RETA, RTRK), 10.0)
-                nTrk = np.zeros((2, RETA, RTRK + 1))
+        # lazy-allocate now that header dims are known
+        if M is None:
+            M = np.ones((2, NETA, NPHI))
+            A = np.zeros((2, NETA, NPHI))
+            X = np.zeros((2, NETA, NPHI))
+            kRes = np.ones((2, RETA))
+            rsPar = np.zeros((3, RETA, RTRK))
+            cb_s = np.ones((RETA, RTRK))
+            cb_a = np.full((RETA, RTRK), 10.0)
+            cb_n = np.full((RETA, RTRK), 10.0)
+            nTrk = np.zeros((2, RETA, RTRK + 1))
 
-            if tag == "C":
-                typ, var, b = int(tok[3]), int(tok[4]), int(tok[5])
-                vals = [float(x) for x in tok[6:6 + NPHI]]
-                for i, v in enumerate(vals):
-                    if var == 0:
-                        M[typ, b, i] = 1.0 + v / 100.0
-                    elif var == 1:
-                        A[typ, b, i] = v / 100.0
-            elif tag == "X":
-                typ = int(tok[3]); dKdX = float(tok[4])
-                X[typ, :, :] = dKdX
-            elif tag == "F":
-                typ = int(tok[3])
-                vals = [float(x) for x in tok[4:4 + RETA]]
-                for i, v in enumerate(vals):
-                    kRes[typ, i] = v
-            elif tag == "R":
-                var, b = int(tok[3]), int(tok[4])
-                vals = [float(x) for x in tok[5:5 + RTRK]]
-                for i, v in enumerate(vals):
-                    if var == 0:
-                        rsPar[0, b, i] = v
-                    elif var == 1:
-                        rsPar[1, b, i] = v
-                    elif var == 2:
-                        rsPar[2, b, i] = v / 100.0
-                    elif var == 3:
-                        cb_s[b, i] = v
-                    elif var == 4:
-                        cb_a[b, i] = v
-                    elif var == 5:
-                        cb_n[b, i] = v
-            elif tag == "T":
-                typ, b = int(tok[3]), int(tok[4])
-                vals = [float(x) for x in tok[5:5 + RTRK + 1]]
-                for i, v in enumerate(vals):
-                    nTrk[typ, b, i] = v
+        if tag == "C":
+            typ, var, b = int(tok[3]), int(tok[4]), int(tok[5])
+            vals = [float(x) for x in tok[6:6 + NPHI]]
+            for i, v in enumerate(vals):
+                if var == 0:
+                    M[typ, b, i] = 1.0 + v / 100.0
+                elif var == 1:
+                    A[typ, b, i] = v / 100.0
+        elif tag == "X":
+            typ = int(tok[3]); dKdX = float(tok[4])
+            X[typ, :, :] = dKdX
+        elif tag == "F":
+            typ = int(tok[3])
+            vals = [float(x) for x in tok[4:4 + RETA]]
+            for i, v in enumerate(vals):
+                kRes[typ, i] = v
+        elif tag == "R":
+            var, b = int(tok[3]), int(tok[4])
+            vals = [float(x) for x in tok[5:5 + RTRK]]
+            for i, v in enumerate(vals):
+                if var == 0:
+                    rsPar[0, b, i] = v
+                elif var == 1:
+                    rsPar[1, b, i] = v
+                elif var == 2:
+                    rsPar[2, b, i] = v / 100.0
+                elif var == 3:
+                    cb_s[b, i] = v
+                elif var == 4:
+                    cb_a[b, i] = v
+                elif var == 5:
+                    cb_n[b, i] = v
+        elif tag == "T":
+            typ, b = int(tok[3]), int(tok[4])
+            vals = [float(x) for x in tok[5:5 + RTRK + 1]]
+            for i, v in enumerate(vals):
+                nTrk[typ, b, i] = v
 
     # Precompute CrystalBall init constants per (resEtaBin, trkBin) -- see RoccoR.h
     _cberr = np.errstate(divide="ignore", invalid="ignore", over="ignore", under="ignore")
@@ -196,8 +202,45 @@ def _load_roccor(year):
         if fname is None:
             raise ValueError(f"RoccoR (Run-2) not available for year '{year}'")
         path = os.path.join(os.path.dirname(__file__), "roccor", fname)
-        _CACHE[year] = _parse_roccor(path)
+        with open(path) as fh:
+            _CACHE[year] = _parse_roccor(fh)
     return _CACHE[year]
+
+
+def _load_roccor_all(year):
+    """[[member, ...] per set] of the RoccoR file: the replicas RoccoR::error runs over."""
+    if year not in _CACHE_ALL:
+        path = os.path.join(os.path.dirname(__file__), "roccor", _ROCCOR_FILES[year])
+        header, data, nmem = [], {}, None
+        with open(path) as fh:
+            for line in fh:
+                tok = line.split()
+                if not tok:
+                    continue
+                if tok[0].isdigit():
+                    data.setdefault((int(tok[0]), int(tok[1])), []).append(line)
+                else:
+                    header.append(line)
+                    if tok[0] == "NMEM":
+                        nmem = [int(x) for x in tok[1:]]
+        missing = [(s, m) for s, n in enumerate(nmem) for m in range(n) if (s, m) not in data]
+        if missing:
+            raise ValueError(f"RoccoR {path}: no data lines for set/member {missing[:5]}")
+        _CACHE_ALL[year] = [
+            [_parse_roccor(header + data[(s, m)], (s, m)) for m in range(n)]
+            for s, n in enumerate(nmem)
+        ]
+    return _CACHE_ALL[year]
+
+
+def _roccor_error(func, members):
+    """RoccoR::error: sqrt(sum_s sum_m (f(s,m) - f(0,0))^2 / nmem[s]); func(rc) -> per-muon array."""
+    central = func(members[0][0])
+    total = np.zeros_like(central)
+    for per_set in members:
+        for rc in per_set:
+            total += (func(rc) - central) ** 2 / len(per_set)
+    return np.sqrt(total)
 
 
 # --------------------------------------------------------------------------- #
@@ -287,19 +330,28 @@ def _det_uniform(eta, phi, pt):
 # Main entry -- mirrors muon_systematics.muon_pt_scare(is_correction=True)
 # --------------------------------------------------------------------------- #
 def muon_pt_rochester_run2(pt, events, year="2018", unc_type=None, is_correction=True):
-    """Apply Run-2 Rochester (RoccoR) muon momentum correction; sets events.Muon.pt."""
-    if not is_correction:
-        # RoccoR uncertainty replicas are negligible vs other HZg systematics -> no-op.
-        return events
+    """Run-2 Rochester (RoccoR) muon momentum correction and its uncertainties.
 
+    is_correction=True : sets events.Muon.pt (and Muon.pt_roccor_input, the NanoAOD pt);
+    is_correction=False: returns the (n_flat, 2) up/down pt of unc_type "Scale" or
+    "Resolution" (MC only; the correction must have run before).
+    """
     rc = _load_roccor(year)
     is_data = not hasattr(events, "genWeight")
 
     counts = ak.num(events.Muon.pt)
     muons = ak.flatten(events.Muon)
 
+    if not is_correction:
+        if unc_type not in ("Scale", "Resolution"):
+            raise ValueError(f"unc_type {unc_type!r} is not 'Scale' or 'Resolution'")
+        if is_data:
+            raise ValueError("Muon uncertainties should only be applied to MC!")
+        if "pt_roccor_input" not in muons.fields:
+            raise ValueError("Run-2 muon uncertainties need the MuonRoccoR correction to run first")
+
     Q = ak.to_numpy(muons.charge).astype(np.float64)
-    ptn = ak.to_numpy(muons.pt).astype(np.float64)
+    ptn = ak.to_numpy(muons.pt if is_correction else muons.pt_roccor_input).astype(np.float64)
     eta = ak.to_numpy(muons.eta).astype(np.float64)
     phi = ak.to_numpy(muons.phi).astype(np.float64)
 
@@ -334,6 +386,25 @@ def muon_pt_rochester_run2(pt, events, year="2018", unc_type=None, is_correction
     # Run-3 ScaRe path does the same (muon_systematics.py, `pt > 200`).
     pt_corr = np.where(ptn > ROCCOR_MAX_PT, ptn, pt_corr)
 
+    if not is_correction:
+        members = _load_roccor_all(year)
+        if unc_type == "Scale":
+            err = _roccor_error(lambda r: kScaleDT(Q, ptn, eta, phi, r), members)
+            shift = pt_corr * err / kScaleDT(Q, ptn, eta, phi, rc)
+        else:
+            err = np.zeros_like(ptn)
+            for sel, func in (
+                (matched, lambda r, k: kSpreadMC(Q[k], ptn[k], eta[k], phi[k], gpt[k], r)),
+                (~matched, lambda r, k: kSmearMC(Q[k], ptn[k], eta[k], phi[k], nl[k], u[k], r)),
+            ):
+                k = np.flatnonzero(sel)
+                if k.size:
+                    err[k] = _roccor_error(lambda r: func(r, k), members)
+            shift = ptn * err * np.where(sf > 1.0, 1.0, -1.0)
+        shift = np.where(ptn > ROCCOR_MAX_PT, 0.0, shift)
+        return np.stack([pt_corr + shift, pt_corr - shift], axis=1)
+
+    muons = ak.with_field(muons, muons.pt, "pt_roccor_input")
     muons = ak.with_field(muons, ak.Array(pt_corr), "pt")
     events["Muon"] = ak.unflatten(muons, counts)
     logger.debug("[ Muon RoccoR ] Run-2 Rochester muon pt correction applied (%s)", year)

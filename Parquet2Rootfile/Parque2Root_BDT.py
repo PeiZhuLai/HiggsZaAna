@@ -95,6 +95,9 @@ def getArgs():
         default='auto',
         help='Apply sideband reweight to background MC automatically, force it for all samples, or disable it.',
     )
+    parser.add_argument('--z-refit', action='store_true', default=os.environ.get('HZA_P2ROOT_Z_REFIT', '0') == '1',
+                        help='Add the HZgamma Z line-shape refit branches (*_refit), see z_refit.py; needs parquet made after 2026-12-26')
+    parser.add_argument('--era', default=None, help='Era for --z-refit; default: taken from the <sample>_<era> input path')
     # 修正: 使用正確型別與安全的預設值
     parser.add_argument('--chunksize', type=int, default=500000000, help='size to process at a time') 
     return  parser.parse_args()
@@ -980,6 +983,9 @@ def main():
     initial_events += data.shape[0]
     #data = preprocess(data)
     data = preselect(data) #TODO add cutflow
+    if args.z_refit:
+        import z_refit
+        z_refit.add_refit_branches(data, args.era or z_refit.era_from_path(args.input))
     data = decorate(data)
     if apply_sideband_reweight:
         data = add_sideband_reweight_branches(data, sideband_reweighter, args.input)
