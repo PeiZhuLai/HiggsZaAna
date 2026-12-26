@@ -375,12 +375,27 @@ def run_analysis(config):
         f_out.write(orjson.dumps(job_summary, option=orjson.OPT_SERIALIZE_NUMPY).decode("utf-8"))
     return job_summary
 
+def zip_collections(events, counters):
+    """Group the jagged <collection>_<var> branches by name. uproot's how="zip" groups them by their counts instead,
+    which mixes up collections in files with only a few events (e.g. no muon and no photon in any event)."""
+    groups, out = {}, {}
+    for name in events.fields:
+        collection, _, var = name.partition("_")
+        if var and "n" + collection in counters and events[name].ndim > 1:
+            groups.setdefault(collection, {})[var] = events[name]
+        else:
+            out[name] = events[name]
+    out.update({collection: awkward.zip(fields) for collection, fields in groups.items()})
+    return awkward.zip(out, depth_limit = 1)
+
+
 def read_events_zmmg(tree, branches, event_cut, step = 200000):
     """Read the Z->mumugamma tag-and-probe input in steps, keeping only events with at least two muons and
     one photon (required by the tagger). Run 2 files hold up to 2M events and need ~6 GB when read whole."""
+    counters = {x for x in tree.keys() if x.startswith("n")}
     keep = awkward.to_numpy(event_cut) & (tree["nMuon"].array(library = "np") >= 2) & (tree["nPhoton"].array(library = "np") >= 1)
     parts = [
-        awkward.to_packed(tree.arrays(branches, library = "ak", how = "zip", entry_start = i, entry_stop = i + step)[keep[i:i + step]])
+        zip_collections(awkward.to_packed(tree.arrays(branches, library = "ak", entry_start = i, entry_stop = i + step)[keep[i:i + step]]), counters)
         for i in range(0, max(tree.num_entries, 1), step)
     ]
     return awkward.concatenate(parts) if len(parts) > 1 else parts[0]
