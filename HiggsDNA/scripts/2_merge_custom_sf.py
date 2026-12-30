@@ -10,11 +10,14 @@ from pathlib import Path
 from typing import Optional
 
 
-DEFAULT_HIGGSDNA_DIR = Path(
-    "/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna/HiggsDNA/higgs_dna/systematics/data"
-)
+# the SF directory of the checkout this script lives in
+DEFAULT_HIGGSDNA_DIR = Path(__file__).resolve().parents[1] / "higgs_dna/systematics/data"
 
 ERA_DIRS = {
+    "2016preVFP": "2016preVFP_UL",
+    "2016postVFP": "2016postVFP_UL",
+    "2017": "2017_UL",
+    "2018": "2018_UL",
     "2022preEE": "2022preEE_UL",
     "2022postEE": "2022postEE_UL",
     "2023preBPix": "2023preBPix_UL",
@@ -25,6 +28,10 @@ ERA_DIRS = {
 }
 
 ERA_TAGS = {
+    "2016preVFP": "2016preVFP",
+    "2016postVFP": "2016postVFP",
+    "2017": "2017",
+    "2018": "2018",
     "2022preEE": "2022",
     "2022postEE": "2022EE",
     "2023preBPix": "2023",
@@ -34,7 +41,10 @@ ERA_TAGS = {
     "2026": "2026",
 }
 
-PHOTON_ERAS = ("2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024")
+PHOTON_ERAS = (
+    "2016preVFP", "2016postVFP", "2017", "2018",
+    "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025", "2026",
+)
 # 2026 electron SFs are measured from 2026 data against 2024 MC.
 ELECTRON_ERAS = ("2024", "2025", "2026")
 CORRECTION_NAMES = ("sf_pass", "unc_pass", "sf_fail", "unc_fail")

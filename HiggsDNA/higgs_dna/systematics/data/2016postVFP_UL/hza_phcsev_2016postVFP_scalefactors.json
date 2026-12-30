@@ -1,0 +1,233 @@
+{
+  "schema_version": 2,
+  "corrections": [
+    {
+      "name": "sf_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC SF"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.9793493488299694,
+          0.992514199816386,
+          0.9939498794170075,
+          0.992514199816386
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC unc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.006773307672664394,
+          0.0017692122637168008,
+          0.012514805611975457,
+          0.0017692122637168008
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "sf_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC SF"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          1.5474552957359018,
+          1.8441410693970435,
+          1.1246220302375798,
+          1.8441410693970435
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC unc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.22543202574837784,
+          0.3298989308064736,
+          0.26801067519634975,
+          0.3298989308064736
+        ],
+        "flow": "clamp"
+      }
+    }
+  ]
+}

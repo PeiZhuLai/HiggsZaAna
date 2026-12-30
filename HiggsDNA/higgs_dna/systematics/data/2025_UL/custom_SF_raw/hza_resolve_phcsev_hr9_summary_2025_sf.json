@@ -1,0 +1,470 @@
+{
+  "schema_version": 2,
+  "description": "auto-generated photon CSEV scale factors with total uncertainty",
+  "corrections": [
+    {
+      "name": "sf_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data/MC scale factor (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.9804424527536701,
+          0.9805019579199384,
+          0.9746808467455502,
+          0.96974414650634,
+          0.9749677234256203,
+          0.9854325231197316,
+          0.972681923373618,
+          0.9790237915992038,
+          0.9634030418250951,
+          0.9645815124651433,
+          0.973930460363659,
+          0.9919986612139025
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "total uncertainty (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.0027116874678100302,
+          0.0044970374990616,
+          0.006070650850840951,
+          0.0030175668561741907,
+          0.0028371051110750276,
+          0.007318427335017819,
+          0.0027079103199320075,
+          0.0033610284033902386,
+          0.007369287890780992,
+          0.0029490044919594158,
+          0.0034967595979718087,
+          0.009760450724417417
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "sf_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data/MC scale factor (fail)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          2.4100877192982453,
+          2.3478260869565104,
+          2.711248285322349,
+          2.248520710059171,
+          2.015378221113886,
+          1.6334519572953685,
+          1.9571171171171122,
+          1.670623145400595,
+          2.1013681592039815,
+          1.8746145940390573,
+          1.6034774209128253,
+          1.17421999544523
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "total uncertainty (fail)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.26780520766789756,
+          0.3589365840808638,
+          0.5973831271165089,
+          0.1874846553002597,
+          0.15701532936340765,
+          0.3670724076384367,
+          0.12321358277769051,
+          0.12927788391267356,
+          0.30287250647427644,
+          0.11245068482731693,
+          0.11773844412813846,
+          0.23817333871336246
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass_rel",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "relative total uncertainty (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.002765779327684135,
+          0.004586464578410153,
+          0.006228347331447822,
+          0.0031117144321473485,
+          0.0029099477274044023,
+          0.007426614368124136,
+          0.0027839628298426482,
+          0.0034330405780028154,
+          0.007649226305970995,
+          0.0030572890459228895,
+          0.003590358593637314,
+          0.00983917731549518
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass_nominal_rel",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "relative nominal statistical uncertainty (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.002623598259591839,
+          0.004582565646790962,
+          0.0055628979247036685,
+          0.00297549450691589,
+          0.002823536213113,
+          0.007405215093202511,
+          0.002751364543654256,
+          0.003337652983795187,
+          0.007159496303429465,
+          0.0026547878069132624,
+          0.0034632500466883305,
+          0.0062005277495060145
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass_bkg_rel",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "relative background uncertainty (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          2.0883913340620463e-05,
+          3.083714482942563e-05,
+          5.272135388781603e-07,
+          0.0,
+          6.332009691471948e-05,
+          9.775886124244064e-06,
+          2.88866284209721e-07,
+          4.257601730617275e-05,
+          0.00020572267670807728,
+          7.589041772793871e-05,
+          1.1269463666782967e-05,
+          7.295414478507696e-05
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass_pileup_rel",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "relative pileup uncertainty (pass)"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt"
+        ],
+        "edges": [
+          [
+            10.0,
+            30.0,
+            35.0,
+            40.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ]
+        ],
+        "content": [
+          0.0008751178914152998,
+          0.00018654354012166937,
+          0.0028011563473906097,
+          0.0009106037264076302,
+          0.0007010203954181764,
+          0.0005632892935997177,
+          0.00042478477188332125,
+          0.0008025132103132862,
+          0.0026851357398512605,
+          0.001514383919315654,
+          0.0009468088213611298,
+          0.007639210925620491
+        ],
+        "flow": "clamp"
+      }
+    }
+  ]
+}

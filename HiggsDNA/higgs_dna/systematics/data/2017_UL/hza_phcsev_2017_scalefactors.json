@@ -1,0 +1,245 @@
+{
+  "schema_version": 2,
+  "corrections": [
+    {
+      "name": "sf_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC SF"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.9551901057417564,
+          0.9854742613216805,
+          0.9550489478547033,
+          0.9906690390020017,
+          0.9700984780662488,
+          0.9906690390020017
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_pass",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC unc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.005314358305043483,
+          0.0019077590838143736,
+          0.005513425099032103,
+          0.0020151630272517004,
+          0.012125987652911408,
+          0.0020151630272517004
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "sf_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC SF"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          2.0465172917681462,
+          2.25854513584574,
+          2.1788728559760404,
+          1.8530499075785505,
+          1.5616221562809107,
+          1.8530499075785505
+        ],
+        "flow": "clamp"
+      }
+    },
+    {
+      "name": "unc_fail",
+      "version": 1,
+      "inputs": [
+        {
+          "name": "event_nPV",
+          "type": "real",
+          "description": "event_nPV"
+        },
+        {
+          "name": "pt",
+          "type": "real",
+          "description": "pt"
+        },
+        {
+          "name": "r9",
+          "type": "real",
+          "description": "r9"
+        }
+      ],
+      "output": {
+        "name": "sf",
+        "type": "real",
+        "description": "data-MC unc"
+      },
+      "data": {
+        "nodetype": "multibinning",
+        "inputs": [
+          "event_nPV",
+          "pt",
+          "r9"
+        ],
+        "edges": [
+          [
+            0.0,
+            100.0
+          ],
+          [
+            10.0,
+            20.0,
+            35.0,
+            80.0
+          ],
+          [
+            0.0,
+            0.96,
+            99999.0
+          ]
+        ],
+        "content": [
+          0.16913150959584924,
+          0.2731466242212619,
+          0.21519481669918886,
+          0.25429265270754126,
+          0.28386258757147065,
+          0.25429265270754126
+        ],
+        "flow": "clamp"
+      }
+    }
+  ]
+}
