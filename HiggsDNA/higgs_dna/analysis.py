@@ -931,9 +931,9 @@ class AnalysisManager():
                     events_file = events_file[overlap_cut]
                     events_file = attach_lhe_weights(events_file, tree, overlap_cut)
 
-            # Supercluster eta for the effective-area regions of the Run 3 photon ID (tools/SC_eta.py, as in HZgamma). Not set
-            # when the inputs are not in the branches; photon_selections.ea_region_abs_eta then raises if it is needed.
-            if int(year[:4]) > 2020 and "Photon" in events_file.fields:
+            # Supercluster eta for the photon ID and electron-veto SFs and the effective-area regions of the Run 3 photon ID
+            # (tools/SC_eta.py, as in HZgamma). Not set when the inputs are not in the branches; the users raise if it is needed.
+            if "Photon" in events_file.fields:
                 has_pv = all("PV_" + x in events_file.fields for x in "xyz")
                 if {"isScEtaEB", "isScEtaEE"} <= set(events_file.Photon.fields) and (
                     has_pv or "superclusterEta" in events_file.Photon.fields

@@ -330,6 +330,22 @@ def photon_id_sf(events, year, central_only, input_collection, working_point = "
 ##### HZa Photon ID SF #####
 ############################
 
+def _photon_sc_eta(photons):
+    """Supercluster eta, the variable the photon ID and electron-veto SFs are binned in (set in AnalysisManager, tools/SC_eta.py)."""
+    if "ScEta" not in photons.fields:
+        raise RuntimeError("[photon SF] Photon.ScEta is missing: PV_x/y/z and Photon_isScEtaEB/EE, or Photon_superclusterEta, "
+                           "must be in the branches of the configuration")
+    return photons.ScEta
+
+
+def _sf_not_applied(photons):
+    """Photons with SF = 1: outside the measured range or, when the tagger marks them (in_ALP), not in the ALP candidate."""
+    mask = (photons.pt < 10.0) | (photons.pt >= 500.0) | (abs(_photon_sc_eta(photons)) >= 2.5)
+    if "in_ALP" in photons.fields:
+        mask = mask | ~photons.in_ALP
+    return mask
+
+
 PHOTON_ZAID_SF_FILE = {
     "2016preVFP" : ["higgs_dna/systematics/data/2016preVFP_UL/hza_phid_2016preVFP_scalefactors.json"],
     "2016postVFP" : ["higgs_dna/systematics/data/2016postVFP_UL/hza_phid_2016postVFP_scalefactors.json"],
@@ -361,14 +377,6 @@ def photon_zaid_sf(events, year, central_only, input_collection, unc_part = "sta
     if year not in PHOTON_ZAID_SF_FILE:
         raise ValueError("[photon_zaid_sf] no custom photon-ID scale factors for %s" % year)
 
-    required_fields = [
-        (input_collection, "eta"), (input_collection, "pt")
-    ]
-    if year == "2023postBPix":
-        required_fields.append((input_collection, "phi"))
-
-    missing_fields = awkward_utils.missing_fields(events, required_fields)
-
     evaluators = []
     for file in PHOTON_ZAID_SF_FILE[year]:
         evaluators.append(_core.CorrectionSet.from_file(misc_utils.expand_path(file)))
@@ -382,7 +390,7 @@ def photon_zaid_sf(events, year, central_only, input_collection, unc_part = "sta
     photons_flattened = awkward.flatten(photons)
 
     pho_eta = numpy.clip(
-        awkward.to_numpy(photons_flattened.eta),
+        awkward.to_numpy(_photon_sc_eta(photons_flattened)),
         -2.49999,
         2.49999,
     )
@@ -431,7 +439,7 @@ def photon_zaid_sf(events, year, central_only, input_collection, unc_part = "sta
 
     for var in variations.keys():
         variations[var] = awkward.where(
-            (photons.pt < 10.0) | (photons.pt >= 500.0) | (abs(photons.eta) >= 2.5),
+            _sf_not_applied(photons),
             awkward.ones_like(variations[var], dtype=float),
             variations[var],
         )
@@ -473,18 +481,6 @@ def photon_CSEV_sf(events, year, central_only, input_collection, working_point =
     evaluator = _core.CorrectionSet.from_file(misc_utils.expand_path(PHOTON_CSEV_SF_FILE[year][0]))
     csev_inputs = _clib_inputs(evaluator["sf_pass"])
 
-    required_fields = []
-    if any(input_name in csev_inputs for input_name in ("eta", "abseta")):
-        required_fields.append((input_collection, "eta"))
-    if "pt" in csev_inputs:
-        required_fields.append((input_collection, "pt"))
-    if "r9" in csev_inputs:
-        required_fields.append((input_collection, "r9"))
-    if year == "2023postBPix":
-        required_fields.append((input_collection, "phi"))
-
-    missing_fields = awkward_utils.missing_fields(events, required_fields)
-
     evaluator_hole = None
     if year == "2023postBPix":
         evaluator_hole = _core.CorrectionSet.from_file(misc_utils.expand_path(PHOTON_CSEV_SF_FILE_HOLE[year]))
@@ -496,7 +492,7 @@ def photon_CSEV_sf(events, year, central_only, input_collection, working_point =
     photons_flattened = awkward.flatten(photons)
 
     pho_eta = numpy.clip(
-        awkward.to_numpy(photons_flattened.eta),
+        awkward.to_numpy(_photon_sc_eta(photons_flattened)),
         -2.49999,
         2.49999 # SFs only valid up to eta 2.5
     )
@@ -554,7 +550,7 @@ def photon_CSEV_sf(events, year, central_only, input_collection, working_point =
     for var in variations.keys():
         # Set SFs = 1 for photons which are not applicable
         variations[var] = awkward.where(
-                (photons.pt < 10.0) | (photons.pt >= 500.0) | (abs(photons.eta) >= 2.5),
+                _sf_not_applied(photons),
                 awkward.ones_like(variations[var], dtype=float),
                 variations[var]
         )

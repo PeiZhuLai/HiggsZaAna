@@ -1233,6 +1233,10 @@ class ZaTaggerRun3(Tagger):
         gamma_pairs = gamma_pairs[ak.argsort(gamma_pairs.LeadPhoton.pt, ascending=False, axis=1)]
         alp_cand = ak.firsts(gamma_pairs)
 
+        # The photon SFs are applied to the two photons of the ALP candidate only (photon_systematics._sf_not_applied)
+        in_alp = (idx_photons == ak.fill_none(alp_cand.LeadIndex, -1)) | (idx_photons == ak.fill_none(alp_cand.SubleadIndex, -1))
+        awkward_utils.add_field(events, "SelectedPhoton", ak.with_field(photons, in_alp, "in_ALP"), overwrite=True)
+
         # 建立 ALP 四動量
         alp_cand = ak.with_field(alp_cand,
                                  ak.with_name(alp_cand.LeadPhoton + alp_cand.SubleadPhoton, "Momentum4D"),
