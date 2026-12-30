@@ -213,8 +213,10 @@ def photon_scale_smear_zeezmmg_run3(events, year, is_data):
     n_photons = awkward.num(photons.pt)
     flat = awkward.flatten(photons)
 
-    # For photons the NanoAOD eta is already the supercluster eta.
-    sc_eta = awkward.to_numpy(flat.eta)
+    # The payload is binned in the supercluster eta (Photon.ScEta, tools/SC_eta.py), not in Photon_eta.
+    if "ScEta" not in flat.fields:
+        raise RuntimeError("[ZeeZmmg SaS] Photon.ScEta is missing")
+    sc_eta = awkward.to_numpy(flat.ScEta)
     abs_sc_eta = numpy.abs(sc_eta)
     pt_raw = awkward.to_numpy(flat.pt)
     r9 = awkward.to_numpy(flat.r9)

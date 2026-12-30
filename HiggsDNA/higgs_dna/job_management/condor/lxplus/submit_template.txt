@@ -1,4 +1,6 @@
 should_transfer_files = Yes
+# The outputs go straight to EOS. Without this line a failed job sends its staged input file back to the submit directory (AFS).
+transfer_output_files = ""
 transfer_input_files    = GRID_PROXY
 executable = EXECUTABLE
 output = OUTPUT

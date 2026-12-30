@@ -29,14 +29,15 @@ from higgs_dna.taggers.tag_sequence import TagSequence
 from higgs_dna.utils.misc_utils import load_config, update_dict, is_json_serializable
 from higgs_dna.constants import NOMINAL_TAG, CENTRAL_WEIGHT, BRANCHES
 from higgs_dna.utils.metis_utils import do_cmd
+from higgs_dna.taggers.golden_json_tagger import GoldenJsonTagger
 from higgs_dna.taggers.duplicated_samples_tagger import DuplicatedSamplesTagger
 from higgs_dna.taggers.mc_overlap_tagger import MCOverlapTagger
-from higgs_dna.systematics.photon_systematics import photon_scale_smear_run3
+from higgs_dna.systematics.photon_systematics import photon_scale_smear_run3, PHOTON_SMEAR_SEED
 from higgs_dna.systematics.egm_zeezmmg_systematics import (
     photon_scale_smear_zeezmmg_run3,
     zeezmmg_supported,
 )
-from higgs_dna.systematics.lepton_systematics import electron_scale_smear_run3, muon_scale_smear_run3
+from higgs_dna.systematics.lepton_systematics import electron_scale_smear_run3, muon_scale_smear_run3, ELECTRON_SMEAR_SEED
 from higgs_dna.systematics.muon_systematics_run2 import muon_pt_rochester_run2
 import higgs_dna.systematics.run2_systematics  # noqa: F401  (Run 2 weights / variations, see metadata/za_signal_run2.json)
 from higgs_dna.systematics.jet_systematics import pt_correction_data, pt_correction_mc
@@ -291,8 +292,13 @@ def run_analysis(config):
 
     # Record n_events and sum_weights for scale1fb calculation
     output_name = output_dir + config["output_name"]
-    job_summary["n_events"] = len(events)
+    job_summary["n_events"] = len(events) + config.pop("n_events_not_read", 0)
+    for initial in ("sum_weights_initial", "n_events_golden_json"):
+        if initial in config:
+            job_summary[initial] = config.pop(initial)
     job_summary["sum_weights"] = sum_weights
+    if "sum_weights_mod25" in config:
+        job_summary["sum_weights_mod25"] = config.pop("sum_weights_mod25")
     t_elapsed_load = time.time() - t_start_load
 
     ### 2. Add relevant sample metadata to events ###
@@ -314,6 +320,10 @@ def run_analysis(config):
         tag_list = config["tag_sequence"],
         sample = sample,
         output_dir=config["output_dir"])
+    if AnalysisManager.skim_resolved(config):  # the cutflow starts from all events, also those not read
+        for tag_set in tag_sequence.tag_list:
+            for tagger in tag_set:
+                tagger.initial_events = (job_summary.get("n_events_golden_json", job_summary["n_events"]), job_summary.get("sum_weights_initial"))
     job_summary["outputs"] = {}
     job_summary["n_events_selected"] = {}
     t_elapsed_syst = 0.
@@ -393,11 +403,58 @@ def zip_collections(events, counters):
     return awkward.zip(out, depth_limit = 1)
 
 
-def read_events_zmmg(tree, branches, event_cut, step = 200000):
-    """Read the Z->mumugamma tag-and-probe input in steps, keeping only events with at least two muons and
-    one photon (required by the tagger). Run 2 files hold up to 2M events and need ~6 GB when read whole."""
+def min_objects_zmmg(tree):
+    """At least two muons and one photon, as required by the Z->mumugamma tag-and-probe tagger."""
+    return (tree["nMuon"].array(library = "np") >= 2) & (tree["nPhoton"].array(library = "np") >= 1)
+
+
+def min_objects_resolved(tree):
+    """At least two electrons or two muons, the first requirement of the resolved cutflow."""
+    return (tree["nMuon"].array(library = "np") >= 2) | (tree["nElectron"].array(library = "np") >= 2)
+
+
+def min_objects_or_first(tree, event_cut):
+    """Events of ``event_cut`` passing min_objects_resolved; the first event when none passes, as the taggers need at least one."""
+    event_cut = awkward.to_numpy(event_cut)
+    keep = event_cut & min_objects_resolved(tree)
+    if not keep.any():
+        keep[numpy.flatnonzero(event_cut)[:1]] = True
+    return keep
+
+
+def initial_weight_sum(tree, branches, event_cut, config):
+    """Sum of the central weight before the taggers over all events of ``event_cut``, the "all" of the weighted cutflow (the
+    denominator of the selection efficiency). Same corrections and weights as in run_analysis (generator weight, pileup and
+    trigger SFs), from the electron, muon and pileup branches only."""
+    year = config["sample"]["year"]
+    light = [x for x in branches if x.startswith(("Electron_", "Muon_"))
+             or x in ("run", "event", "luminosityBlock", "Generator_weight", "Pileup_nTrueInt")]
+    events = read_events(tree, light, event_cut)
+    events = electron_scale_smear_run3(events, year, False)
+    events = muon_scale_smear_run3(events, year, False)
+    sample = Sample(**config["sample"])
+    events = SystematicsProducer(name = config["name"], options = config["systematics"], sample = sample).produce_weights(sample.prep(events))
+    return float(numpy.sum(awkward.to_numpy(events[CENTRAL_WEIGHT]).astype("float64")))
+
+
+def golden_json_count(tree, event_cut, year):
+    """Number of events of ``event_cut`` in the golden json, applied to data by the tag sequence before the resolved tagger."""
+    events = tree.arrays(["run", "luminosityBlock", "event"], library = "ak")[event_cut]
+    return int(awkward.sum(GoldenJsonTagger(is_data = True, year = year).calculate_selection(events)[0]))
+
+
+def add_smear_randoms(events, tree, event_cut, keep):
+    """Give each photon and electron of the read events the random number it gets when all events of ``event_cut`` are read."""
+    for collection, seed in (("Photon", PHOTON_SMEAR_SEED), ("Electron", ELECTRON_SMEAR_SEED)):
+        n = tree["n" + collection].array(library = "np")[event_cut]
+        randoms = numpy.random.default_rng(seed = seed).normal(loc = 0.0, scale = 1.0, size = int(n.sum()))
+        events[collection, "smear_random"] = awkward.unflatten(randoms, n)[keep[event_cut]]
+    return events
+
+
+def read_events(tree, branches, keep, step = 200000):
+    """Read the events selected by the mask ``keep`` in steps. Files hold up to 2M events and need 5-8 GB when read whole."""
     counters = {x for x in tree.keys() if x.startswith("n")}
-    keep = awkward.to_numpy(event_cut) & (tree["nMuon"].array(library = "np") >= 2) & (tree["nPhoton"].array(library = "np") >= 1)
     parts = [
         zip_collections(awkward.to_packed(tree.arrays(branches, library = "ak", entry_start = i, entry_stop = i + step)[keep[i:i + step]]), counters)
         for i in range(0, max(tree.num_entries, 1), step)
@@ -833,6 +890,16 @@ class AnalysisManager():
         )
 
     @staticmethod
+    def skim_resolved(config):
+        """
+        HZA_SKIM_RESOLVED=1: read only the events with the objects needed by the resolved tagger, to limit the memory.
+        The initial events of the cutflow ("all") still count every event, as without the skim (Tagger.initial_events).
+        """
+        return os.environ.get("HZA_SKIM_RESOLVED", "0") == "1" and any(
+            t.get("module_name", "").endswith("za_tagger_resolved") for t in config.get("tag_sequence", [])
+        )
+
+    @staticmethod
     def load_events(config):
         """
         Load all branches in ``branches`` from "Events" tree from all nanoAODs in ``files`` into a single zipped ``awkward.Array``.
@@ -847,6 +914,12 @@ class AnalysisManager():
         """
         events = []
         sum_weights = 0
+        # Generator weight sum in each event % 25 class before any selection, for the 11:11:3 split of the 2024 MC
+        # between 2024, 2025 and 2026 at the p2root step (kept in the job and task summaries)
+        sum_weights_mod25 = numpy.zeros(25)
+        n_not_read = 0  # events left out by the skim, still counted in n_events of the job summary
+        n_golden = 0  # skim, data: "all" of the cutflow, which comes after the golden json
+        sum_weights_initial = 0.  # skim, simulation: weighted "all" of the cutflow, see initial_weight_sum
 
         files = config["files"]
         # skimmed_files will be fetched conditionally
@@ -893,6 +966,9 @@ class AnalysisManager():
             if "Generator_weight" in tree.keys():
                 sum_genWeight = numpy.sum(tree["Generator_weight"])
                 sum_weights += sum_genWeight #FIXME: use genWeight or Generator_weight
+                sum_weights_mod25 += numpy.bincount(
+                    (tree["event"].array(library = "np") % 25).astype(int),
+                    weights = tree["Generator_weight"].array(library = "np").astype(float), minlength = 25)
                 logger.info("[AnalysisManager : GeneratorWeightSum] Sum of Generator_weight: {}".format(sum_genWeight))
                 unique_values = numpy.unique(tree["Generator_weight"])
                 for i, value in enumerate(unique_values):
@@ -906,9 +982,14 @@ class AnalysisManager():
 
                 trimmed_branches = [x for x in branches if x in tree.keys()]
                 if AnalysisManager.skip_mc_overlap(config):  # zmmg tag-and-probe
-                    events_file = read_events_zmmg(tree, trimmed_branches, duplicated_remove_cut)
+                    events_file = read_events(tree, trimmed_branches, awkward.to_numpy(duplicated_remove_cut) & min_objects_zmmg(tree))
+                elif AnalysisManager.skim_resolved(config):
+                    n_not_read += int(awkward.sum(duplicated_remove_cut))
+                    n_golden += golden_json_count(tree, awkward.to_numpy(duplicated_remove_cut), year)
+                    events_file = read_events(tree, trimmed_branches, min_objects_or_first(tree, duplicated_remove_cut))
+                    n_not_read -= len(events_file)
                 else:
-                    events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
+                    events_file = zip_collections(tree.arrays(trimmed_branches, library = "ak"), {x for x in tree.keys() if x.startswith("n")})
                     events_file = events_file[duplicated_remove_cut]
             else:
                 mc_overlap_remover = MCOverlapTagger(is_data=is_data, year=year)
@@ -925,9 +1006,20 @@ class AnalysisManager():
                         logger.warning("[AnalysisManager : LoadEvents] %d requested branches are not in the "
                                        "input and are skipped: %s", len(_absent), _absent)
                 if AnalysisManager.skip_mc_overlap(config):  # the LHE weights are not used by the zmmg tag-and-probe
-                    events_file = read_events_zmmg(tree, trimmed_branches, overlap_cut)
+                    events_file = read_events(tree, trimmed_branches, awkward.to_numpy(overlap_cut) & min_objects_zmmg(tree))
+                elif AnalysisManager.skim_resolved(config):
+                    if int(year[:4]) < 2020:
+                        raise NotImplementedError("HZA_SKIM_RESOLVED: the initial weight sum does not include the Run 2 muon corrections yet")
+                    all_cut = awkward.to_numpy(overlap_cut)
+                    n_not_read += int(all_cut.sum())
+                    sum_weights_initial += initial_weight_sum(tree, trimmed_branches, all_cut, config)
+                    overlap_cut = min_objects_or_first(tree, all_cut)
+                    n_not_read -= int(overlap_cut.sum())
+                    events_file = read_events(tree, trimmed_branches, overlap_cut)
+                    events_file = add_smear_randoms(events_file, tree, all_cut, overlap_cut)
+                    events_file = attach_lhe_weights(events_file, tree, overlap_cut)
                 else:
-                    events_file = tree.arrays(trimmed_branches, library = "ak", how = "zip")
+                    events_file = zip_collections(tree.arrays(trimmed_branches, library = "ak"), {x for x in tree.keys() if x.startswith("n")})
                     events_file = events_file[overlap_cut]
                     events_file = attach_lhe_weights(events_file, tree, overlap_cut)
 
@@ -1090,6 +1182,13 @@ class AnalysisManager():
 
         events = awkward.concatenate(events)
 
+        config["n_events_not_read"] = n_not_read
+        if not is_data and AnalysisManager.skim_resolved(config):
+            config["sum_weights_initial"] = sum_weights_initial
+        if is_data and AnalysisManager.skim_resolved(config):
+            config["n_events_golden_json"] = n_golden
+        if not is_data and not with_skimmed:
+            config["sum_weights_mod25"] = sum_weights_mod25.tolist()
         return events, float(sum_weights)
 
 

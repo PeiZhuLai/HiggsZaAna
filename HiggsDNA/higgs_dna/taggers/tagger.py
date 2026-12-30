@@ -34,6 +34,8 @@ class Tagger():
         self.selection = {}
         self.events = {}
         self.cut_summary = {}
+        # (number, weight sum) of all events when only part of them is read (HZA_SKIM_RESOLVED), used for "all" in the event cutflows
+        self.initial_events = None
 
         self.options = misc_utils.load_config(options)
         self.cutflow_order = {}   # cut_type -> [cut1, cut2, ...]
@@ -284,11 +286,20 @@ class Tagger():
 
                     # standard weighted selection efficiency = sumw(pass) / sumw(total)
                     sumw_total = float(numpy.sum(w_all.to_numpy().astype("float64")))
+                    if self.initial_events is not None and self.initial_events[1] is not None:
+                        sumw_total = self.initial_events[1]
+                        if name == "all":
+                            yields = sumw_total
                     individual_eff = (yields / sumw_total) if sumw_total != 0.0 else 0.0
                 else:
                     yields = numpy.sum(result)
-                    if float(awkward.count(result)) > 0:
-                        individual_eff = awkward.sum(result) / awkward.count(result)
+                    n_total = awkward.count(result)
+                    if self.initial_events is not None:
+                        n_total = self.initial_events[0]
+                        if name == "all":
+                            yields = n_total
+                    if float(n_total) > 0:
+                        individual_eff = awkward.sum(result) / n_total
             self.cut_summary[cut_type][name] = {
                     "individual_eff" : float(individual_eff) 
                     #TODO: add eff as N-1 cut

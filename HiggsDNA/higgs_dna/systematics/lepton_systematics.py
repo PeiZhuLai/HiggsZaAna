@@ -985,6 +985,9 @@ def electron_sigma_pt(electrons, pt_raw, pt_corr, rho):
     return sigma_e * numpy.where(pt_raw > 0, pt_corr / numpy.where(pt_raw > 0, pt_raw, 1.0), 1.0) / numpy.cosh(eta)
 
 
+ELECTRON_SMEAR_SEED = 8011
+
+
 def electron_scale_smear_run3(events, year, is_data):
     """
     See:
@@ -1104,7 +1107,7 @@ def electron_scale_smear_run3(events, year, is_data):
         # data are not smeared; the width (at the scaled pt) only enters the error, as nano2pico
         rho = numpy.where(
             (electrons_AbsScEta > 3.0) | (electrons_pt < electron_pt_min), 0.0,
-            evaluator[electron_smear_names[year]].evalv("smear", corrected_pt, electrons_r9, electrons_smear_eta),
+            evaluator[electron_smear_names[year]].evaluate("smear", corrected_pt, electrons_r9, electrons_smear_eta),
         )
         events["Electron", "ptErr"] = awkward.unflatten(
             electron_sigma_pt(electrons_flattened, electrons_pt, corrected_pt, rho), n_electrons)
@@ -1133,8 +1136,11 @@ def electron_scale_smear_run3(events, year, is_data):
 
     # Apply smear corrections first
     smear = evaluator[electron_smear_names[year]].evalv("smear", electrons_pt, electrons_r9, electrons_smear_eta)
-    rng = numpy.random.default_rng(seed=8011)
-    smear_random = rng.normal(loc=0.0, scale=1.0, size=len(electrons_pt))
+    if "smear_random" in events["Electron"].fields:  # set by analysis.py when only part of the events is read
+        smear_random = awkward.to_numpy(awkward.flatten(events["Electron"].smear_random))
+    else:
+        rng = numpy.random.default_rng(seed=ELECTRON_SMEAR_SEED)
+        smear_random = rng.normal(loc=0.0, scale=1.0, size=len(electrons_pt))
     smear_val = awkward.where(
         (electrons_AbsScEta > 3.0) | (electrons_pt < electron_pt_min),
         awkward.ones_like(electrons_pt, dtype=float),

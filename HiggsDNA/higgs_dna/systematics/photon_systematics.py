@@ -888,6 +888,9 @@ scale_names = {
     "2026" : "Scale",
 }
 
+PHOTON_SMEAR_SEED = 123
+
+
 def photon_scale_smear_run3(events, year, is_data):
     """
     Align implementation with hzg_photon_systematics.py:
@@ -923,7 +926,7 @@ def photon_scale_smear_run3(events, year, is_data):
     n_photons = awkward.num(photons)
     photons_flattened = awkward.flatten(photons)
 
-    photons_scEta = awkward.to_numpy(photons_flattened.eta)
+    photons_scEta = awkward.to_numpy(_photon_sc_eta(photons_flattened))
     photons_AbsScEta = numpy.abs(photons_scEta)
     photons_pt = awkward.to_numpy(photons_flattened.pt)
     photons_r9 = awkward.to_numpy(photons_flattened.r9)
@@ -1000,8 +1003,11 @@ def photon_scale_smear_run3(events, year, is_data):
         awkward.zeros_like(photons_pt, dtype=float),
         evaluator[smear_names[year]].evalv("smear", photons_pt, photons_r9, photons_smear_eta),
     )
-    rng = numpy.random.default_rng(seed=123)
-    smear_random = rng.normal(loc=0.0, scale=1.0, size=len(photons_pt))
+    if "smear_random" in events["Photon"].fields:  # set by analysis.py when only part of the events is read
+        smear_random = awkward.to_numpy(awkward.flatten(events["Photon"].smear_random))
+    else:
+        rng = numpy.random.default_rng(seed=PHOTON_SMEAR_SEED)
+        smear_random = rng.normal(loc=0.0, scale=1.0, size=len(photons_pt))
     smear_val = awkward.where(
         (photons_AbsScEta > 3.0) | (photons_pt < photon_pt_min),
         awkward.ones_like(photons_pt, dtype=float),

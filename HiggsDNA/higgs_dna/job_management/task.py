@@ -586,6 +586,9 @@ class Task():
             self.phys_summary["n_events_initial"] += job_info["n_events"]
             if not self.config["sample"]["is_data"]:
                 self.phys_summary["sum_weights"] += job_info["sum_weights"]
+                if "sum_weights_mod25" in job_info:
+                    total = self.phys_summary.get("sum_weights_mod25", [0.0] * 25)
+                    self.phys_summary["sum_weights_mod25"] = [a + b for a, b in zip(total, job_info["sum_weights_mod25"])]
 
             for syst_tag, n_events in job_info["n_events_selected"].items():
                 if syst_tag not in self.phys_summary["n_events_selected"].keys():

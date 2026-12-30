@@ -157,7 +157,7 @@ DEFAULT_OPTIONS = {
     },
     "zgammas" : {
         "relative_pt_gamma" : 15.0/110.,
-        "mass_h" : [95., 180.],
+        "mass_h" : [90., 200.],
         "mass_sum" : 185,
         "select_highest_pt_sum" : True,
         # 新增：ALP isolation 除錯開關與最多印出的事件數
