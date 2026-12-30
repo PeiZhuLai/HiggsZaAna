@@ -110,6 +110,10 @@ def stage_and_open(path, label = "input"):
         lfn = "/store/" + path.split("//store/", 1)[1]
         urls += ["root://%s/%s" % (r, lfn) for r in ("cms-xrd-global.cern.ch", "cmsxrootd.fnal.gov")
                  if r not in path]
+        # HZA_XRDCP_PREFER: comma-separated "host" or "host//prefix" tried before the original
+        # redirector (a site without the file fails within seconds). Unset: order unchanged.
+        prefer = [r.strip() for r in os.environ.get("HZA_XRDCP_PREFER", "").split(",") if r.strip()]
+        urls = ["root://%s/%s" % (r, lfn) if "//" not in r else "root://%s%s" % (r, lfn) for r in prefer] + urls
     t0 = time.time()
     rcs = []
     for url in urls:

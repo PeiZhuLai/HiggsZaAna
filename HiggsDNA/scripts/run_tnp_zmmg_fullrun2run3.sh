@@ -17,6 +17,7 @@ OUT=$OUTBASE/$T/$R
 unset PYTHONPATH CPATH CPLUS_INCLUDE_PATH C_INCLUDE_PATH
 export PYTHONNOUSERSITE=1 PYTHONPATH="$REPO" HIGGSDNA_CONDOR_REQ_MEMORY=3000 HZA_STAGE_INPUTS=1
 export HIGGSDNA_CONDOR_SUBMIT_CHUNK_SIZE=500
+export HZA_XRDCP_PREFER=${HZA_XRDCP_PREFER-eoscms.cern.ch//eos/cms,cmsxrootd-site.fnal.gov:1094}   # CERN EOS, then FNAL, before the global redirectors
 export HZA_BMODE_PACK=${HZA_BMODE_PACK-root://eoscms.cern.ch//eos/cms/store/group/phys_susy/pelai/App/hza_ana_pack.tar.gz}
 cmd=(python -s scripts/run_analysis.py --config "$CONFIG" --log-level INFO --n_cores 6 --output_dir "$OUT"
      --batch_system "${BATCH_SYSTEM:-condor}" --fpo "${FPO:-5}" --merge_outputs)
