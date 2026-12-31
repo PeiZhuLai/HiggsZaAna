@@ -1622,6 +1622,14 @@ class ZaTaggerRun3(Tagger):
             id_photon = ak.firsts(photons[is_id_photon])
             has_idpho = ~ak.is_none(id_photon)
 
+            # Every event selected up to here must be in the MLNanoAOD. Its skim uses uncorrected leptons
+            # (m_ll > 40 GeV), which loses a few per 100,000; more than that means missing input.
+            needs_ml = ak.fill_none((z_ee_cut | z_mumu_cut) & trigger_cut & trigger_pt_cut & has_z_cand & has_idpho, False)
+            n_need, n_lost = int(ak.sum(needs_ml)), int(ak.sum(needs_ml & ~events.has_MLevent))
+            print(f"[MLPhoton] {n_lost} of {n_need} selected events are not in the MLNanoAOD", flush=True)
+            if n_lost > max(3, 0.002 * n_need) and os.environ.get("HZA_MLPHOTON_STRICT", "1") == "1":
+                raise RuntimeError(f"[MLPhoton] {n_lost} of {n_need} selected events are not in the MLNanoAOD")
+
             # Scale factors for this photon only (photon_systematics._sf_not_applied reads in_ALP; without the
             # field every selected photon of the event would get them)
             awkward_utils.add_field(events, "SelectedPhoton", ak.with_field(photons, is_id_photon, "in_ALP"), overwrite=True)

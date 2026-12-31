@@ -20,7 +20,7 @@ import numpy as np
 import uproot
 
 HOSTS = ("root://cms-xrd-global.cern.ch/", "root://xrootd-cms.infn.it/", "root://cmsxrootd.fnal.gov/")
-UUID = re.compile(r"([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})")
+UUID = re.compile(r"([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", re.I)   # upper case in Run 2
 
 
 def lumis(path):
@@ -28,8 +28,10 @@ def lumis(path):
     for i, url in enumerate(urls * 2):
         try:
             with uproot.open(url, timeout=120) as f:
-                a = f["Events"].arrays(["run", "luminosityBlock"], library="np")
-            return set(map(tuple, np.unique(np.stack([a["run"].astype("i8"), a["luminosityBlock"].astype("i8")], 1), axis=0))), len(a["run"])
+                # not from Events: a skimmed MLNanoAOD has luminosity blocks without events
+                a = f["LuminosityBlocks"].arrays(["run", "luminosityBlock"], library="np")
+                n = int(f["Skim"]["nProcessed"].array(library="np")[0]) if "Skim" in f else f["Events"].num_entries
+            return set(map(tuple, np.unique(np.stack([a["run"].astype("i8"), a["luminosityBlock"].astype("i8")], 1), axis=0))), n
         except Exception as e:  # noqa: BLE001  (try the next redirector)
             err = e
     raise RuntimeError(f"cannot read {path}: {err}")

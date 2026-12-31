@@ -1,3 +1,4 @@
+import json
 import awkward
 import numpy
 
@@ -7,6 +8,7 @@ import correctionlib
 import logging
 # logger = logging.getLogger(__name__)
 from higgs_dna.utils.logger_utils import simple_logger
+from higgs_dna.systematics.pileup_systematics import MC_PROFILE, PROFILE_NAMES
 logger = simple_logger(__name__)
 
 from higgs_dna.utils import awkward_utils, misc_utils
@@ -365,6 +367,30 @@ PHOTON_ZAID_SF_FILE_HOLE = {
 }
 
 
+def mc_photon_id_ratio(events, year, n_photons, pho_pt, pho_eta):
+    """
+    Photon ID efficiency of the MC of the year / MC used, for samples of another year (scripts/make_phid_mc_ratio.py);
+    1 for MC of the year. Barrel only: raises for years without the ratio, endcap photons keep 1.
+    """
+    ratio = numpy.ones(len(pho_pt))
+    if "mcPileupProfile" not in events.fields:
+        return ratio
+    source = numpy.repeat(awkward.to_numpy(events.mcPileupProfile), awkward.to_numpy(n_photons))
+    others = [i for i in numpy.unique(source) if i >= 0 and PROFILE_NAMES[int(i)] != MC_PROFILE.get(year, year)]
+    if others:
+        with open(misc_utils.expand_path("higgs_dna/systematics/data/mc_photon_id_ratio.json")) as f:
+            table = json.load(f)
+        i_pt = numpy.clip(numpy.digitize(pho_pt, table["pt"]) - 1, 0, len(table["pt"]) - 2)
+        i_eta = numpy.clip(numpy.digitize(numpy.abs(pho_eta), table["abseta"]) - 1, 0, len(table["abseta"]) - 2)
+        barrel = numpy.abs(pho_eta) < table["abseta"][-1]
+        for i in others:
+            name = PROFILE_NAMES[int(i)]
+            if name not in table["ratio"].get(year, {}):
+                raise ValueError("[photon_zaid_sf] no MC efficiency ratio for %s with MC of %s" % (year, name))
+            ratio = numpy.where((source == i) & barrel, numpy.array(table["ratio"][year][name])[i_pt, i_eta], ratio)
+    return ratio
+
+
 def photon_zaid_sf(events, year, central_only, input_collection, unc_part = "stat"):
     """
     Custom photon-ID SF. The TnP JSON carries the total uncertainty unc_pass and its two parts
@@ -427,12 +453,14 @@ def photon_zaid_sf(events, year, central_only, input_collection, unc_part = "sta
             return sf0 - unc
         raise ValueError(f"Unknown var={var}")
 
+    ratio = 1.0 if unc_part == "syst" else mc_photon_id_ratio(events, year, n_photons, pho_pt, pho_eta)
+
     variations = {}
     for var in (["central"] if central_only else ["central", "up", "down"]):
-        sf = _eval_pass(evaluators[0], var)
+        sf = _eval_pass(evaluators[0], var) * ratio
 
         if evaluator_hole is not None:
-            sf_hole = _eval_pass(evaluator_hole, var)
+            sf_hole = _eval_pass(evaluator_hole, var) * ratio
             sf = numpy.where(is_hole_region, sf_hole, sf)
 
         variations[var] = awkward.unflatten(sf, n_photons)

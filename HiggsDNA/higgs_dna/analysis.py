@@ -17,6 +17,7 @@ import logging
 import orjson
 # logger = logging.getLogger(__name__)
 from higgs_dna.utils.logger_utils import simple_logger
+from higgs_dna.systematics.pileup_systematics import mc_profile_index
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 logger = simple_logger(__name__)
 
@@ -1022,6 +1023,10 @@ class AnalysisManager():
                     events_file = zip_collections(tree.arrays(trimmed_branches, library = "ak"), {x for x in tree.keys() if x.startswith("n")})
                     events_file = events_file[overlap_cut]
                     events_file = attach_lhe_weights(events_file, tree, overlap_cut)
+
+            # Year of the MC campaign for the pileup weight, which may differ from the year of the corrections
+            if not is_data:
+                events_file["mcPileupProfile"] = numpy.full(len(events_file), mc_profile_index(file))
 
             # Supercluster eta for the photon ID and electron-veto SFs and the effective-area regions of the Run 3 photon ID
             # (tools/SC_eta.py, as in HZgamma). Not set when the inputs are not in the branches; the users raise if it is needed.

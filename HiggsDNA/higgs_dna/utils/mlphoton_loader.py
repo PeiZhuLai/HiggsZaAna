@@ -63,8 +63,12 @@ def _normalize_lfn(url_or_lfn: str) -> str:
 # although every one of their events matches when re-read. Set
 # HZA_MLPHOTON_STRICT=0 only for deliberate tests on partial inputs.
 STRICT = os.environ.get("HZA_MLPHOTON_STRICT", "1") == "1"
-MAX_UNMATCHED_FRAC = 0.5      # healthy jobs measure 0-0.5%
+MAX_UNMATCHED_FRAC = 0.5      # healthy jobs measure 0-0.5%; not for skimmed files, see below
+# Skimmed MLNanoAOD (Prod_MLNanoAOD_skim.py, tree "Skim") leaves out events without a lepton pair or a barrel
+# photon, so most events have no match. events.has_MLevent tells which have one, and the merged tagger
+# requires it for the events that pass its selection up to the merged photon.
 READ_RETRIES = 3
+SKIMMED_EMPTY = "no event passes the skim"
 
 
 class MLPhotonFriendError(RuntimeError):
@@ -91,6 +95,11 @@ def _load_ml_chunk(ml_path: str) -> ak.Array | None:
         try:
             with uproot.open(ml_path) as f:
                 tree = f["Events"]
+                skimmed = "Skim" in f
+                if skimmed and tree.num_entries != f["Skim"]["nStored"].array(library="np")[0]:
+                    raise MLPhotonFriendError(f"{ml_path}: {tree.num_entries} events, not the number written by the skim")
+                if skimmed and tree.num_entries == 0:
+                    return SKIMMED_EMPTY
                 missing = sorted(set(_ML_BRANCHES) - set(tree.keys()))
                 if missing:
                     raise MLPhotonFriendError(f"{ml_path}: no {missing}; MLNanoAOD from before the v8b production?")
@@ -106,7 +115,7 @@ def _load_ml_chunk(ml_path: str) -> ak.Array | None:
             time.sleep(10 * attempt)
     if len(arrs) == 0:
         return None
-    return arrs
+    return ak.with_field(arrs, np.full(len(arrs), skimmed), "skimmed")
 
 
 def _build_event_key(run, lumi, event) -> np.ndarray:
@@ -179,6 +188,7 @@ def attach_mlphoton(
         return _attach_empty(events)
 
     ml_chunks = []
+    skimmed_empty = 0
     for uuid in parents:
         ml_path = _ml_path_for(uuid, ml_dir, tag)
         if not ml_path:
@@ -187,9 +197,15 @@ def attach_mlphoton(
             _log(f"[mlphoton] MLNanoAOD missing for parent {uuid} in {ml_dir}", "warning")
             continue
         chunk = _load_ml_chunk(ml_path)
+        if chunk is SKIMMED_EMPTY:
+            skimmed_empty += 1
+            continue
         if chunk is None or len(chunk) == 0:
             continue
         ml_chunks.append(chunk)
+    if not ml_chunks and skimmed_empty == len(parents):
+        _log(f"[mlphoton] no event of {nano_lfn} passes the MLNanoAOD skim")
+        return _attach_empty(events)
     if not ml_chunks:
         if STRICT:
             raise MLPhotonFriendError(f"no MLNanoAOD content for any parent of {nano_lfn}")
@@ -237,7 +253,7 @@ def attach_mlphoton(
     n_unmatched = int((matched < 0).sum())
     if n_unmatched:
         _log(f"[mlphoton] {n_unmatched}/{len(main_run)} main events missing MLPhoton match", "warning")
-        if STRICT and n_unmatched > MAX_UNMATCHED_FRAC * len(main_run):
+        if STRICT and not (skimmed_empty or ak.any(ml_all.skimmed)) and n_unmatched > MAX_UNMATCHED_FRAC * len(main_run):
             raise MLPhotonFriendError(
                 f"{n_unmatched}/{len(main_run)} events of {nano_lfn} have no MLPhoton match")
 
@@ -258,6 +274,7 @@ def attach_mlphoton(
         ak.zip({f: ak.unflatten(ak.to_numpy(ak.flatten(ml_all[f"MLPhoton_{f}"]))[take], out_n) for f in ML_FIELDS}),
         "MLPhoton",
     )
+    events_with_ml = ak.with_field(events_with_ml, ok, "has_MLevent")
     _log(f"[mlphoton] attached {len(main_run)} events ({n_unmatched} unmatched)")
     return events_with_ml
 
@@ -266,6 +283,7 @@ def _attach_empty(events: ak.Array) -> ak.Array:
     """Fallback: attach an empty MLPhoton record to every event."""
     n = len(events)
     empty = ak.unflatten(np.array([], dtype=np.float32), np.zeros(n, dtype=np.int32))
+    events = ak.with_field(events, np.zeros(n, dtype=bool), "has_MLevent")
     return ak.with_field(
         events,
         ak.zip({f: empty for f in ML_FIELDS}),
