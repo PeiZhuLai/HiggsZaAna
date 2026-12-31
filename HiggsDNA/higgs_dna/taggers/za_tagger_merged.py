@@ -168,7 +168,7 @@ DEFAULT_OPTIONS = {
     },
     "zgammas" : {
         "relative_pt_gamma" : 15.0/110.,
-        "mass_h" : [95., 180.],
+        "mass_h" : [90., 200.],  # as in the resolved analysis
         "mass_sum" : 185,
         "select_highest_pt_sum" : True,
         # 新增：ALP isolation 除錯開關與最多印出的事件數
@@ -365,6 +365,17 @@ class ZaTaggerRun3(Tagger):
                     new = options
             )
 
+
+    def _alp_photon_field(self, photon, field):
+        """Photon field for the output. NanoAODv9 (Run 2) lacks several of them (energyRaw, hoe_PUcorr, s4,
+        sieip, PF-cluster isolations, ...); they are written as DUMMY_VALUE there. In Run 3 a missing field
+        is still an error. Same as in za_tagger_resolved."""
+        try:
+            return getattr(photon, field)
+        except AttributeError:
+            if int(self.year[:4]) < 2020:
+                return ak.full_like(photon.pt, DUMMY_VALUE, dtype=float)
+            raise
 
     def calculate_selection(self, events):
         """
@@ -1153,11 +1164,11 @@ class ZaTaggerRun3(Tagger):
                 )
             name = f"ALP_lead_photon_{field}"
             if name not in events.fields:
-                awkward_utils.add_field(events, name, ak.fill_none(getattr(alp_cand.LeadPhoton, field), DUMMY_VALUE))
+                awkward_utils.add_field(events, name, ak.fill_none(self._alp_photon_field(alp_cand.LeadPhoton, field), DUMMY_VALUE))
 
             name = f"ALP_sublead_photon_{field}"
             if name not in events.fields:
-                awkward_utils.add_field(events, name, ak.fill_none(getattr(alp_cand.SubleadPhoton, field), DUMMY_VALUE))
+                awkward_utils.add_field(events, name, ak.fill_none(self._alp_photon_field(alp_cand.SubleadPhoton, field), DUMMY_VALUE))
 
 
         if int(self.year[:4]) < 2020:
@@ -1570,7 +1581,7 @@ class ZaTaggerRun3(Tagger):
 
         # ---------------------------------------------------------------
         # MLPhoton (AN-20-142 end-to-end m_Gamma regressor) wiring
-        #   - leading MLPhoton picked by diphotonScore (best diphoton-like candidate)
+        #   - merged photon = MLPhoton matched to the leading barrel photon with the resolved photon ID
         #   - per-event scalars stored for downstream ROI residual computation
         #   - merged_ML cutflow analogous to merged_AN2020
         # ---------------------------------------------------------------
@@ -1601,12 +1612,31 @@ class ZaTaggerRun3(Tagger):
             awkward_utils.add_field(events, "n_MLPhoton_preclean", n_ml_preclean, overwrite=True)
             awkward_utils.add_field(events, "n_MLPhoton", n_ml, overwrite=True)
 
-            # Order by diphotonScore (descending) so the leading is the most
-            # diphoton-like candidate; tie-break: nothing -- diphotonScore alone.
-            ml_sorted = ml[ak.argsort(ml.diphotonScore, axis=1, ascending=False)]
-            ml_lead = ak.firsts(ml_sorted)
+            # The merged photon is defined by the photon that carries the scale factors: the leading barrel
+            # photon with the resolved photon ID (photons is sorted in pt and lepton-cleaned), and the closest
+            # MLPhoton within MLPHOTON_PHOTON_MATCH_DR of it. The classifier is not used: it prefers hard
+            # photons and moves the background turn-on into the signal region.
+            pho_idx = ak.local_index(photons.pt, axis=1)
+            id_idx = ak.firsts(pho_idx[photons.isScEtaEB])
+            is_id_photon = pho_idx == ak.fill_none(id_idx, -1)
+            id_photon = ak.firsts(photons[is_id_photon])
+            has_idpho = ~ak.is_none(id_photon)
 
+            # Scale factors for this photon only (photon_systematics._sf_not_applied reads in_ALP; without the
+            # field every selected photon of the event would get them)
+            awkward_utils.add_field(events, "SelectedPhoton", ak.with_field(photons, is_id_photon, "in_ALP"), overwrite=True)
+
+            _dphi = (ml.phi - id_photon.phi + numpy.pi) % (2 * numpy.pi) - numpy.pi
+            _dr = numpy.sqrt((ml.eta - id_photon.eta) ** 2 + _dphi ** 2)
+            _imin = ak.argmin(_dr, axis=1, keepdims=True)
+            _drmin = ak.fill_none(ak.firsts(_dr[_imin]), DUMMY_VALUE)
+            has_ml = (_drmin >= 0) & (_drmin < MLPHOTON_PHOTON_MATCH_DR)
+            ml_lead = ak.mask(ak.firsts(ml[_imin]), has_ml)
+
+            # MLPhoton_lead_{pt,eta,phi,mass}: cluster only. *PF: with the PF photons that are missing in the
+            # cluster added back; these define the merged candidate.
             for f in ("pt", "eta", "phi", "mass", "massEnergyRatio",
+                      "ptPF", "etaPF", "phiPF", "massPF", "pfAddN",
                       "diphotonScore", "monophotonScore", "hadronScore",
                       "pfIsolation", "r1", "r2", "r3", "pt_uncalib", "pho_match_dR"):
                 awkward_utils.add_field(
@@ -1615,45 +1645,31 @@ class ZaTaggerRun3(Tagger):
                     ak.fill_none(getattr(ml_lead, f), DUMMY_VALUE),
                     overwrite=True,
                 )
-
-            # Selected photon (resolved photon ID, lepton-cleaned) closest to the leading MLPhoton, for the
-            # merged preselection (dR < MLPHOTON_PHOTON_MATCH_DR) and as BDT inputs. ALP_lead_photon_*
-            # cannot serve: it is filled only for events with two selected photons.
-            _deta = photons.eta - ml_lead.eta
-            _dphi = (photons.phi - ml_lead.phi + numpy.pi) % (2 * numpy.pi) - numpy.pi
-            _dr = numpy.sqrt(_deta ** 2 + _dphi ** 2)
-            _imin = ak.argmin(_dr, axis=1, keepdims=True)
-            id_photon = ak.firsts(photons[_imin])
-            awkward_utils.add_field(
-                events, "MLPhoton_lead_idpho_dR", ak.fill_none(ak.firsts(_dr[_imin]), DUMMY_VALUE), overwrite=True)
+            awkward_utils.add_field(events, "MLPhoton_lead_idpho_dR", _drmin, overwrite=True)
             for f in MLPHOTON_IDPHO_FIELDS:
                 awkward_utils.add_field(
-                    events, f"MLPhoton_lead_idpho_{f}", ak.fill_none(getattr(id_photon, f), DUMMY_VALUE), overwrite=True)
+                    events, f"MLPhoton_lead_idpho_{f}",
+                    ak.fill_none(self._alp_photon_field(id_photon, f), DUMMY_VALUE), overwrite=True)
 
-            # Diphoton-like multiplicity (score > 0.5) and merged-category flag.
-            # Require >=1 (not ==1): the leading MLPhoton is already picked by
-            # highest diphotonScore (see ml_sorted above), so a second, softer
-            # score>0.5 candidate (usually pileup/fake) should NOT veto the whole
-            # event. Recovers ~+10% signal across all m_a with no peak degradation
-            # (verified 2026-07-02: recovered n_dip>=2 events peak at ~123 GeV,
-            # core fraction unchanged). Mirrors the resolved analysis (pick best,
-            # do not veto on multiplicity).
+            # The regression is trained to give single photons a negative mass. massPF is negative only if the
+            # cluster mass is and no PF photon was added.
+            ml_mass_ok = has_ml & (events.MLPhoton_lead_massPF >= 0)
+
+            # Classifier multiplicity, stored for studies only (not part of the selection)
             n_ml_diphoton = ak.fill_none(ak.sum(ml.diphotonScore > 0.5, axis=1), 0)
-            has_1ml_diphoton = ak.fill_none(n_ml_diphoton >= 1, False)
             awkward_utils.add_field(events, "n_MLPhoton_diphoton", n_ml_diphoton, overwrite=True)
-            awkward_utils.add_field(events, "has_1MLPhoton_diphoton", has_1ml_diphoton, overwrite=True)
 
             # Merged Higgs candidate: Z + MLPhoton_lead → H mass window
-            # ZCand 4-vector is safe only where has_z_cand; MLPhoton_lead is safe only where has_1ml_diphoton.
+            # The 4-vectors are only filled where has_z_cand and ml_mass_ok are true.
             _z_pt   = ak.where(has_z_cand, ak.fill_none(z_cand.ZCand.pt,   0.0), 0.0)
             _z_eta  = ak.where(has_z_cand, ak.fill_none(z_cand.ZCand.eta,  0.0), 0.0)
             _z_phi  = ak.where(has_z_cand, ak.fill_none(z_cand.ZCand.phi,  0.0), 0.0)
             _z_mass = ak.where(has_z_cand, ak.fill_none(z_cand.ZCand.mass, 0.0), 0.0)
-            _ml_valid = has_1ml_diphoton & (events.MLPhoton_lead_pt != DUMMY_VALUE)
-            _ml_pt   = ak.where(_ml_valid, events.MLPhoton_lead_pt,   0.0)
-            _ml_eta  = ak.where(_ml_valid, events.MLPhoton_lead_eta,  0.0)
-            _ml_phi  = ak.where(_ml_valid, events.MLPhoton_lead_phi,  0.0)
-            _ml_mass = ak.where(_ml_valid, events.MLPhoton_lead_mass, 0.0)
+            _ml_valid = ml_mass_ok
+            _ml_pt   = ak.where(_ml_valid, events.MLPhoton_lead_ptPF,   0.0)
+            _ml_eta  = ak.where(_ml_valid, events.MLPhoton_lead_etaPF,  0.0)
+            _ml_phi  = ak.where(_ml_valid, events.MLPhoton_lead_phiPF,  0.0)
+            _ml_mass = ak.where(_ml_valid, events.MLPhoton_lead_massPF, 0.0)
             _z_p4  = ak.zip({"pt": _z_pt,  "eta": _z_eta,  "phi": _z_phi,  "mass": _z_mass},  with_name="Momentum4D")
             _ml_p4 = ak.zip({"pt": _ml_pt, "eta": _ml_eta, "phi": _ml_phi, "mass": _ml_mass}, with_name="Momentum4D")
             _h_merged = _z_p4 + _ml_p4
@@ -1676,7 +1692,9 @@ class ZaTaggerRun3(Tagger):
                         ("trig_cut",               trigger_cut),
                         ("lep_pt_cut",             trigger_pt_cut),
                         ("has_z_cand",             has_z_cand),
-                        ("has_1MLPhoton_diphoton", has_1ml_diphoton),
+                        ("has_IDphoton_EB",        has_idpho),
+                        ("has_MLPhoton",           has_ml),
+                        ("MLPhoton_mass_nonneg",   ml_mass_ok),
                         ("sel_h",                  sel_h_merged_ml),
                     ],
                     weighted=weighted,
@@ -1697,7 +1715,9 @@ class ZaTaggerRun3(Tagger):
                             ("trig_cut",               trigger_cut),
                             ("lep_pt_cut",             trigger_pt_cut),
                             ("has_z_cand",             has_z_cand),
-                            ("has_1MLPhoton_diphoton", has_1ml_diphoton),
+                            ("has_IDphoton_EB",        has_idpho),
+                            ("has_MLPhoton",           has_ml),
+                            ("MLPhoton_mass_nonneg",   ml_mass_ok),
                             ("sel_h",                  sel_h_merged_ml),
                         ],
                         weighted=weighted,
@@ -1767,13 +1787,11 @@ class ZaTaggerRun3(Tagger):
                                 overwrite=True)
 
         # For the merged/resolved strategy diagnostic study, also keep events
-        # that pass either merged selection (AN2020 or ML) — they're saved with
+        # that pass the merged selection (ML) — they're saved with
         # the per-flag bools so downstream can categorise events as merged-only,
         # resolved-only, or overlap.
         if "pass_allcuts_merged_ML" in events.fields:
             all_cuts = all_cuts | ak.fill_none(events.pass_allcuts_merged_ML, False)
-        if "pass_allcuts_merged_AN2020" in events.fields:
-            all_cuts = all_cuts | ak.fill_none(events.pass_allcuts_merged_AN2020, False)
 
         elapsed_time = time.time() - start
         logger.debug("[ZGammaTagger] %s, syst variation : %s, total time to execute select_zgammas: %.6f s" % (self.name, self.current_syst, elapsed_time))
@@ -2027,516 +2045,46 @@ class ZaTaggerRun3(Tagger):
         return zgammas
 
     def select_photons(self, photons, options, electrons, rho, year):
-        """
-        Enforces all photon cuts that are commmon to both
-        leading and subleading photons in the diphoton preselection.
-        Cuts specific to a diphoton pair are not enforced here.
-
-        :param photons: input collection of photons to use for calculating selected photons
-        :type photons: ak.highlevel.Array
-        :param rho: energy density in each event, used for corrections to photon isolation cuts
-        :type rho: ak.highlevel.Array
-        :param options: dictionary containing configurable options for the photon selection
-        :type options: dict
-        :return: boolean array indicating which photons pass the photon selection
-        :rtype: ak.highlevel.Array
-        """
-        tagger_name = "none" if self is None else self.name
-
-        # logger.debug("[select_objects] : Tagger '%s', selecting objects '%s', with the following requirements:" % (tagger_name, "SelectedPhoton"))
-        # for cut, value in options.items():
-            # logger.debug("\t '%s' : %s" % (cut, str(value)))
-
-        # nominal
-        no_cut = photons.pt > 0
-
-        # pt
-        pt_cut = photons.pt > options["pt"]
-
-        # eta
-        #eta_cut = Tagger.get_range_cut(abs(photons.eta), options["eta"]) | (photons.isScEtaEB | photons.isScEtaEE)
-        eta_cut = (photons.isScEtaEB | photons.isScEtaEE) 
-        # eta_cut = ((photons.isScEtaEB & (photons.mvaID > options["mvaID_barrel"])) | (photons.isScEtaEE & (photons.mvaID > options["mvaID_endcap"])))
-
-        ph_kinemtaic = pt_cut & eta_cut
-        photons = ak.with_field(photons, ph_kinemtaic, "pass_ph_kinematic")
-
-        # photon ID
-        phid_custom_tight = []
-        phid_custom_extend_tight = []
-        phid_sieie_tight = []
-        phid_PFECalIso_tight = []
-        phid_official_tight = []
-
-        phid_custom_mediate = []
-        phid_custom_extend_mediate = []
-        phid_sieie_mediate = []
-        phid_PFECalIso_mediate = []
-        phid_official_mediate = []
-
-        phid_custom_loose = []
-        phid_custom_extend_loose = []
-        phid_sieie_loose = []
-        phid_PFECalIso_loose = []
-        phid_official_loose = []
-
-        rho_broadcasted, _ = ak.broadcast_arrays(rho, photons.pt)
-        rho = rho_broadcasted
-        # EGM effective-area region. Run 2 takes the photon ID from the VID bitmap and uses no effective areas.
-        photon_abs_eta = photon_selections.ea_region_abs_eta(photons) if int(year) > 2020 else numpy.abs(photons.eta)
-
-        # NEW: 若兩個 photon dR < 0.3，計算 PFECalIso 時從 ecalPFClusterIso 扣掉彼此 pt
-        # 只修正 ecalPFClusterIso（因為需求點名它），且只在 Run3 ID 計算中使用
-        ecalPFClusterIso_forID = photons.ecalPFClusterIso
-        if int(year) > 2020:
-            try:
-                pho_v4 = to_momentum4d(photons)
-                pairs = ak.combinations(pho_v4, 2, fields=["p1", "p2"])
-                dr12 = pairs.p1.deltaR(pairs.p2)
-                close = dr12 < 0.3
-
-                # 對每一對 (i,j)，若 close，則 i 扣 j.pt、j 扣 i.pt
-                pt_other_to_p1 = ak.where(close, pairs.p2.pt, 0.0)
-                pt_other_to_p2 = ak.where(close, pairs.p1.pt, 0.0)
-
-                # 聚合回每顆 photon：sum(pt of other photons within cone)
-                # 對 ak.combinations 的輸出，用 local_index 重新定位回原本 photon index
-                idx = ak.local_index(photons.pt, axis=1)
-                idx_pairs = ak.combinations(idx, 2, fields=["i1", "i2"])
-
-                npho = ak.num(photons.pt, axis=1)
-                sum_other = ak.zeros_like(photons.pt, dtype=float)
-
-                # scatter-add: 將 pt_other_to_p1 加到 i1；pt_other_to_p2 加到 i2
-                sum_other = ak.where(sum_other >= 0, sum_other, 0.0)  # keep shape, no-op guard
-                sum_other = ak.flatten(sum_other, axis=None)  # flatten for add-at
-                i1_flat = ak.to_numpy(ak.flatten(idx_pairs.i1))
-                i2_flat = ak.to_numpy(ak.flatten(idx_pairs.i2))
-                add1 = ak.to_numpy(ak.flatten(pt_other_to_p1))
-                add2 = ak.to_numpy(ak.flatten(pt_other_to_p2))
-
-                # event-wise offset for flattened indexing
-                counts = ak.to_numpy(npho)
-                offsets = numpy.zeros_like(counts)
-                offsets[1:] = numpy.cumsum(counts[:-1])
-                off_rep = numpy.repeat(offsets, ak.to_numpy(ak.num(idx_pairs.i1)))
-
-                numpy.add.at(sum_other, off_rep + i1_flat, add1)
-                numpy.add.at(sum_other, off_rep + i2_flat, add2)
-
-                sum_other = ak.unflatten(sum_other, counts)
-                ecalPFClusterIso_forID = ak.where(
-                    ecalPFClusterIso_forID - sum_other > 0,
-                    ecalPFClusterIso_forID - sum_other,
-                    0.0,
-                )
-            except Exception as _e:
-                # 回退：不修正，避免因少數奇怪 event 造成整體崩潰
-                ecalPFClusterIso_forID = photons.ecalPFClusterIso
-
-        def _apply_quadratic_ea_corr(iso_values, ea_prefix):
-            corrected = iso_values
-            eta_regions = [
-                (((photon_abs_eta > 0.0) & (photon_abs_eta < 1.0)),   f"{ea_prefix}_EA_EB_1"),
-                (((photon_abs_eta > 1.0) & (photon_abs_eta < 1.4442)), f"{ea_prefix}_EA_EB_2"),
-                (((photon_abs_eta > 1.566) & (photon_abs_eta < 2.0)), f"{ea_prefix}_EA_EE_1"),
-                (((photon_abs_eta > 2.0) & (photon_abs_eta < 2.2)),   f"{ea_prefix}_EA_EE_2"),
-                (((photon_abs_eta > 2.2) & (photon_abs_eta < 2.3)),   f"{ea_prefix}_EA_EE_3"),
-                (((photon_abs_eta > 2.3) & (photon_abs_eta < 2.4)),   f"{ea_prefix}_EA_EE_4"),
-                (((photon_abs_eta > 2.4) & (photon_abs_eta < 2.5)),   f"{ea_prefix}_EA_EE_5"),
-            ]
-            for eta_mask, option_key in eta_regions:
-                corrected = ak.where(
-                    eta_mask,
-                    iso_values
-                    - rho * options[option_key][0]
-                    - rho**2 * options[option_key][1],
-                    corrected,
-                )
-            return corrected
-
-        hcalPFClusterIso_PUcorr = photons.hcalPFClusterIso
-        ecalPFClusterIso_PUcorr = photons.ecalPFClusterIso
-        if "pfRelIso03_chg" in photons.fields:
-            chiso_PUcorr = photons.pfRelIso03_chg
-        elif "pfRelIso03_chg_quadratic" in photons.fields:
-            chiso_PUcorr = photons.pfRelIso03_chg_quadratic
-        else:
-            raise AttributeError("Photon is missing both 'pfRelIso03_chg' and 'pfRelIso03_chg_quadratic'.")
-
-        if int(year) > 2020:
-            photons = ak.with_field(photons, photons.pfRelIso03_chg_quadratic, "pfRelIso03_chg")
-            if "pfRelIso03_all_quadratic" in photons.fields:
-                photons = ak.with_field(photons, photons.pfRelIso03_all_quadratic, "pfRelIso03_all")
-            hcalPFClusterIso_PUcorr = _apply_quadratic_ea_corr(
-                photons.hcalPFClusterIso, "PFHCalIso"
-            )
-            ecalPFClusterIso_PUcorr = _apply_quadratic_ea_corr(
-                ecalPFClusterIso_forID, "PFECalIso"
-            )
-            chiso_PUcorr = photons.pfRelIso03_chg_quadratic
-
-        photons = ak.with_field(photons, hcalPFClusterIso_PUcorr, "hcalPFClusterIso_PUcorr")
-        photons = ak.with_field(photons, ecalPFClusterIso_PUcorr, "ecalPFClusterIso_PUcorr")
-        photons = ak.with_field(photons, chiso_PUcorr, "chiso_PUcorr")
-        photons = ak.with_field(photons, photon_selections.charged_iso_gev(photons), "chiso_GeV")
-
-        if int(year) < 2020:
-            t, m, l = photon_selections.run2_custom_photon_id(photons)
-            phid_custom_tight, phid_custom_extend_tight = t["custom"], t["custom_extend"]
-            phid_sieie_tight, phid_PFECalIso_tight, phid_official_tight = t["sieie"], t["PFECalIso"], t["official"]
-            phid_custom_mediate, phid_custom_extend_mediate = m["custom"], m["custom_extend"]
-            phid_sieie_mediate, phid_PFECalIso_mediate, phid_official_mediate = m["sieie"], m["PFECalIso"], m["official"]
-            phid_custom_loose, phid_custom_extend_loose = l["custom"], l["custom_extend"]
-            phid_sieie_loose, phid_PFECalIso_loose, phid_official_loose = l["sieie"], l["PFECalIso"], l["official"]
-
-        elif int(year) > 2020:
-            # ID
-            # id_cut = photons.mvaID_WP80
-            ''' 1. Rho corrected H/E '''
-            hoe_barrel_cut = photons.hoe_PUcorr < options["tight_hoe_barrel"]
-            hoe_endcap_cut = photons.hoe_PUcorr < options["tight_hoe_endcap"]
-
-            ''' 2. Rho corrected PF charged hadron isolation '''
-            PFChIso_barrel_cut = photons.chiso_GeV < options["tight_PFChIso_barrel"]
-            PFChIso_endcap_cut = photons.chiso_GeV < options["tight_PFChIso_endcap"]
-
-            ''' 3. Rho corrected PF HCal isolation '''
-            # quadratic EA corrections in Run3 : https://indico.cern.ch/event/1204277/contributions/5064356/attachments/2538496/4369369/CutBasedPhotonID_20221031.pdf
-            coef_1, coef_2, coef_3 = options["tight_PFHCalIso_barrel"]
-            parabola_cut = coef_1 + coef_2 * photons.pt + coef_3 * photons.pt ** 2
-            # PFHCalIso_barrel_cut = photons.hcalPFClusterIso < parabola_cut
-            PFHCalIso_barrel_cut = (
-                ((photon_abs_eta > 0.0) & (photon_abs_eta < 1.0))
-                & (
-                    photons.hcalPFClusterIso_PUcorr
-                    < parabola_cut
-                )
-            ) | (
-                ((photon_abs_eta > 1.0) & (photon_abs_eta < 1.4442))
-                & (
-                    photons.hcalPFClusterIso_PUcorr
-                    < parabola_cut
-                )
-            )
-
-            coef_1, coef_2, coef_3 = options["tight_PFHCalIso_endcap"]
-            parabola_cut = coef_1 + coef_2 * photons.pt + coef_3 * photons.pt ** 2
-            # PFHCalIso_endcap_cut = photons.hcalPFClusterIso < parabola_cut
-            PFHCalIso_endcap_cut = (
-                (
-                    ((photon_abs_eta > 1.566) & (photon_abs_eta < 2.0))
-                    & (
-                        photons.hcalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.0) & (photon_abs_eta < 2.2))
-                    & (
-                        photons.hcalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.2) & (photon_abs_eta < 2.3))
-                    & (
-                        photons.hcalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.3) & (photon_abs_eta < 2.4))
-                    & (
-                        photons.hcalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.4) & (photon_abs_eta < 2.5))
-                    & (
-                        photons.hcalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-            )
-
-            ''' 4. Sigma IEtaIEta (Discarded) '''
-            sieie_barrel_cut = photons.sieie < options["tight_sieie_barrel"]
-            sieie_endcap_cut = photons.sieie < options["tight_sieie_endcap"]
-
-            ''' 5. Rho corrected PF ECal isolation (Discarded) '''
-            # quadratic EA corrections in Run3 : https://indico.cern.ch/event/1204277/contributions/5064356/attachments/2538496/4369369/CutBasedPhotonID_20221031.pdf
-            coef_1, coef_2 = options["tight_PFECalIso_barrel"]
-            parabola_cut = coef_1 + coef_2 * photons.pt
-            # PFECalIso_barrel_cut = photons.ecalPFClusterIso < parabola_cut
-            PFECalIso_barrel_cut = (
-                ((photon_abs_eta > 0.0) & (photon_abs_eta < 1.0))
-                & (
-                    photons.ecalPFClusterIso_PUcorr
-                    < parabola_cut
-                )
-            ) | (
-                ((photon_abs_eta > 1.0) & (photon_abs_eta < 1.4442))
-                & (
-                    photons.ecalPFClusterIso_PUcorr
-                    < parabola_cut
-                )
-            )
-
-            coef_1, coef_2 = options["tight_PFECalIso_endcap"]
-            parabola_cut = coef_1 + coef_2 * photons.pt
-            # PFECalIso_endcap_cut = photons.ecalPFClusterIso < parabola_cut
-            PFECalIso_endcap_cut = (
-                (
-                    ((photon_abs_eta > 1.566) & (photon_abs_eta < 2.0))
-                    & (
-                        photons.ecalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.0) & (photon_abs_eta < 2.2))
-                    & (
-                        photons.ecalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.2) & (photon_abs_eta < 2.3))
-                    & (
-                        photons.ecalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.3) & (photon_abs_eta < 2.4))
-                    & (
-                        photons.ecalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-                | (
-                    ((photon_abs_eta > 2.4) & (photon_abs_eta < 2.5))
-                    & (
-                        photons.ecalPFClusterIso_PUcorr
-                        < parabola_cut
-                    )
-                )
-            )
-
-            # 1, 2, 3
-            hoe_cut = (photons.isScEtaEB & hoe_barrel_cut) | (photons.isScEtaEE & hoe_endcap_cut)
-            PFChIso_cut = (photons.isScEtaEB & PFChIso_barrel_cut) | (photons.isScEtaEE & PFChIso_endcap_cut)
-            PFHCalIso_cut = (photons.isScEtaEB & PFHCalIso_barrel_cut) | (photons.isScEtaEE & PFHCalIso_endcap_cut)
-            # 4, 5
-            sieie_cut = (photons.isScEtaEB & sieie_barrel_cut) | (photons.isScEtaEE & sieie_endcap_cut)
-            PFECalIso_cut = (photons.isScEtaEB & PFECalIso_barrel_cut) | (photons.isScEtaEE & PFECalIso_endcap_cut)
-
-            phid_custom_tight = hoe_cut & PFChIso_cut & PFHCalIso_cut
-            phid_custom_extend_tight = hoe_cut & PFChIso_cut & PFHCalIso_cut & sieie_cut
-            phid_sieie_tight = sieie_cut
-            phid_PFECalIso_tight = PFECalIso_cut
-            phid_official_tight = hoe_cut & PFChIso_cut & PFHCalIso_cut & sieie_cut & PFECalIso_cut
-
-            # NEW: 依樣畫葫蘆算 medium / loose（用 options["medium_*"] / ["loose_*"]）
-            def _calc_wp(wp: str):
-                # H/E
-                hoe_barrel = photons.hoe_PUcorr < options[f"{wp}_hoe_barrel"]
-                hoe_endcap = photons.hoe_PUcorr < options[f"{wp}_hoe_endcap"]
-
-                # PFChIso
-                ch_barrel = photons.chiso_GeV < options[f"{wp}_PFChIso_barrel"]
-                ch_endcap = photons.chiso_GeV < options[f"{wp}_PFChIso_endcap"]
-
-                # PFHCalIso (quadratic threshold + EA corrections)
-                c1, c2, c3 = options[f"{wp}_PFHCalIso_barrel"]
-                thr_b = c1 + c2 * photons.pt + c3 * photons.pt**2
-                pfh_b = (
-                    ((photon_abs_eta > 0.0) & (photon_abs_eta < 1.0))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_b)
-                ) | (
-                    ((photon_abs_eta > 1.0) & (photon_abs_eta < 1.4442))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_b)
-                )
-
-                c1, c2, c3 = options[f"{wp}_PFHCalIso_endcap"]
-                thr_e = c1 + c2 * photons.pt + c3 * photons.pt**2
-                pfh_e = (
-                    ((photon_abs_eta > 1.566) & (photon_abs_eta < 2.0))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_e)
-                ) | (
-                    ((photon_abs_eta > 2.0) & (photon_abs_eta < 2.2))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_e)
-                ) | (
-                    ((photon_abs_eta > 2.2) & (photon_abs_eta < 2.3))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_e)
-                ) | (
-                    ((photon_abs_eta > 2.3) & (photon_abs_eta < 2.4))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_e)
-                ) | (
-                    ((photon_abs_eta > 2.4) & (photon_abs_eta < 2.5))
-                    & (photons.hcalPFClusterIso_PUcorr < thr_e)
-                )
-
-                # sieie
-                sie_b = photons.sieie < options[f"{wp}_sieie_barrel"]
-                sie_e = photons.sieie < options[f"{wp}_sieie_endcap"]
-
-                # PFECalIso (linear threshold + EA corrections)
-                c1, c2 = options[f"{wp}_PFECalIso_barrel"]
-                thr_ec_b = c1 + c2 * photons.pt
-                pfe_b = (
-                    ((photon_abs_eta > 0.0) & (photon_abs_eta < 1.0))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_b)
-                ) | (
-                    ((photon_abs_eta > 1.0) & (photon_abs_eta < 1.4442))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_b)
-                )
-
-                c1, c2 = options[f"{wp}_PFECalIso_endcap"]
-                thr_ec_e = c1 + c2 * photons.pt
-                pfe_e = (
-                    ((photon_abs_eta > 1.566) & (photon_abs_eta < 2.0))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_e)
-                ) | (
-                    ((photon_abs_eta > 2.0) & (photon_abs_eta < 2.2))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_e)
-                ) | (
-                    ((photon_abs_eta > 2.2) & (photon_abs_eta < 2.3))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_e)
-                ) | (
-                    ((photon_abs_eta > 2.3) & (photon_abs_eta < 2.4))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_e)
-                ) | (
-                    ((photon_abs_eta > 2.4) & (photon_abs_eta < 2.5))
-                    & (photons.ecalPFClusterIso_PUcorr < thr_ec_e)
-                )
-
-                hoe = (photons.isScEtaEB & hoe_barrel) | (photons.isScEtaEE & hoe_endcap)
-                ch  = (photons.isScEtaEB & ch_barrel) | (photons.isScEtaEE & ch_endcap)
-                pfh = (photons.isScEtaEB & pfh_b) | (photons.isScEtaEE & pfh_e)
-                sie = (photons.isScEtaEB & sie_b) | (photons.isScEtaEE & sie_e)
-                pfe = (photons.isScEtaEB & pfe_b) | (photons.isScEtaEE & pfe_e)
-
-                return {
-                    f"phid_custom_{wp}": hoe & ch & pfh,
-                    f"phid_custom_extend_{wp}": hoe & ch & pfh & sie,
-                    f"phid_sieie_{wp}": sie,
-                    f"phid_PFECalIso_{wp}": pfe,
-                    f"phid_official_{wp}": hoe & ch & pfh & sie & pfe,
-                }
-
-            # 產生 medium/loose
-            m = _calc_wp("medium")
-            l = _calc_wp("loose")
-
-            phid_custom_mediate = m["phid_custom_medium"]
-            phid_custom_extend_mediate = m["phid_custom_extend_medium"]
-            phid_sieie_mediate = m["phid_sieie_medium"]
-            phid_PFECalIso_mediate = m["phid_PFECalIso_medium"]
-            phid_official_mediate = m["phid_official_medium"]
-
-            phid_custom_loose = l["phid_custom_loose"]
-            phid_custom_extend_loose = l["phid_custom_extend_loose"]
-            phid_sieie_loose = l["phid_sieie_loose"]
-            phid_PFECalIso_loose = l["phid_PFECalIso_loose"]
-            phid_official_loose = l["phid_official_loose"]
-
-        # ------------------------------------------------------------
-        # AN-20-142 §4.2 photon ID (merged low-mA a -> gamma gamma)
-        # Barrel only, R9-tiered cuts on sieie / ECAL iso / track iso.
-        # Requires Run3 PU-corrected branches; dummy False for Run2.
-        # ------------------------------------------------------------
+        """Photon selection of the resolved analysis (photon_selections.select_resolved_photons), so the
+        photon ID and its scale factors are the same in both categories. Adds the AN-20-142 photon ID flag
+        pass_phid_AN2020 (barrel, R9-tiered; diagnostic only, False in Run 2)."""
+        selection, photons = photon_selections.select_resolved_photons(
+            photons=photons,
+            options=options,
+            electrons=electrons,
+            rho=rho,
+            year=year,
+            name="SelectedPhoton",
+            tagger=self,
+        )
         if int(year) <= 2020:
             phid_AN2020 = ak.zeros_like(photons.pt, dtype=bool)
         else:
-            an_r9 = photons.r9 > options["AN2020_r9_min"]
-            an_eta = photon_abs_eta < options["AN2020_abs_eta_max"]
-            an_hoe = photons.hoe_PUcorr < options["AN2020_hoe_max"]
-            # pixel seed veto: NanoAOD has `pixelSeed`; fall back to electronVeto if missing
-            if "pixelSeed" in photons.fields:
-                an_pix = ~photons.pixelSeed
-            else:
-                an_pix = photons.electronVeto > options["e_veto"]
-            an_mva = photons.mvaID > options["AN2020_mvaID_min"]
-
-            # High-R9 (>0.85) skips sieie / ECAL iso / track iso cuts per Table 7.
-            high_r9 = photons.r9 > options["AN2020_r9_highR9"]
-
-            an_sieie = photons.sieie < options["AN2020_sieie_max_lowR9"]
-            an_ecal = photons.ecalPFClusterIso_PUcorr < options["AN2020_ecalPFClusIso_max_lowR9"]
-            if "trkSumPtHollowConeDR03" in photons.fields:
-                trk_iso = photons.trkSumPtHollowConeDR03
-            else:
-                trk_iso = photons.trkSumPtSolidConeDR04
-            an_trk_abs = trk_iso < options["AN2020_trkIso_max_lowR9"]
-            an_trk_rel = (trk_iso / photons.pt) < options["AN2020_trkIso_rel_max"]
-
-            an_shower_iso = ak.where(high_r9, True, an_sieie & an_ecal & an_trk_abs)
-
-            phid_AN2020 = (
-                an_r9 & an_eta & an_hoe & an_pix & an_mva & an_trk_rel & an_shower_iso
+            pixel_veto = ~photons.pixelSeed if "pixelSeed" in photons.fields else photons.electronVeto > options["e_veto"]
+            trk_iso = photons.trkSumPtHollowConeDR03 if "trkSumPtHollowConeDR03" in photons.fields else photons.trkSumPtSolidConeDR04
+            shower_iso = ak.where(  # high R9 skips the shower-shape and isolation cuts (Table 7)
+                photons.r9 > options["AN2020_r9_highR9"],
+                True,
+                (photons.sieie < options["AN2020_sieie_max_lowR9"])
+                & (photons.ecalPFClusterIso_PUcorr < options["AN2020_ecalPFClusIso_max_lowR9"])
+                & (trk_iso < options["AN2020_trkIso_max_lowR9"]),
             )
-
-        photons = ak.with_field(photons, phid_AN2020, "pass_phid_AN2020")
-
-        # NEW: 把 15 種 photon-ID 結果存成 photon-level flags（供上游 scenario study 使用）
-        photons = ak.with_field(photons, phid_custom_tight, "pass_phid_custom_tight")
-        photons = ak.with_field(photons, phid_custom_extend_tight, "pass_phid_custom_extend_tight")
-        photons = ak.with_field(photons, phid_sieie_tight, "pass_phid_sieie_tight")
-        photons = ak.with_field(photons, phid_PFECalIso_tight, "pass_phid_PFECalIso_tight")
-        photons = ak.with_field(photons, phid_official_tight, "pass_phid_official_tight")
-
-        photons = ak.with_field(photons, phid_custom_mediate, "pass_phid_custom_medium")
-        photons = ak.with_field(photons, phid_custom_extend_mediate, "pass_phid_custom_extend_medium")
-        photons = ak.with_field(photons, phid_sieie_mediate, "pass_phid_sieie_medium")
-        photons = ak.with_field(photons, phid_PFECalIso_mediate, "pass_phid_PFECalIso_medium")
-        photons = ak.with_field(photons, phid_official_mediate, "pass_phid_official_medium")
-
-        photons = ak.with_field(photons, phid_custom_loose, "pass_phid_custom_loose")
-        photons = ak.with_field(photons, phid_custom_extend_loose, "pass_phid_custom_extend_loose")
-        photons = ak.with_field(photons, phid_sieie_loose, "pass_phid_sieie_loose")
-        photons = ak.with_field(photons, phid_PFECalIso_loose, "pass_phid_PFECalIso_loose")
-        photons = ak.with_field(photons, phid_official_loose, "pass_phid_official_loose")
-
-        # Custom Photon ID（nominal 用哪個，仍照你現在的策略；study 用 flags 另外算）
-        id_cut = phid_custom_tight
-
-
-        # electron veto
-        e_veto_cut = (photons.electronVeto > options["e_veto"])
-        # photons = ak.with_field(photons, e_veto_cut, "pass_photon_e_veto")
-
-        photon_ele_idx = ak.where(ak.num(photons.electronIdx, axis=1) == 0, ak.ones_like(photons.pt)*-1, photons.electronIdx)
-        new_pho = ak.unflatten(ak.unflatten(ak.flatten(photon_ele_idx), [1]*ak.sum(ak.num(photon_ele_idx))), ak.num(photon_ele_idx, axis=1))
-        new_ele = ak.broadcast_arrays(electrons.Idx[:,None], new_pho, depth_limit=2)[0]
-        eg_overlap_cut = ~ak.where(
-            ak.is_none(electrons.Idx),
-            ak.broadcast_arrays(photons.electronIdx, False)[1],
-            ak.flatten(ak.any(new_pho[:, :, None] == new_ele, axis=-2), axis=-1)
-        ) # some events may have no electrons, so we need to replace None with False
-
-        cut_names = ["no_cut", "pt", "eta", "id", "e_veto", "ele_pho_overlap"]
-        cut_results = [no_cut, pt_cut, eta_cut, id_cut, e_veto_cut, eg_overlap_cut]
-        # Make all_cuts and perform N-1 cut
-        all_cuts = photons.pt > 0
-        for i, cut in enumerate(cut_results):
-            all_cuts = (all_cuts) & cut
-            if i == 0:
-                # In an event, at least 2 photons pass selections
-                cut_results[i] = (ak.sum(cut, axis=1) > 1)
-            else:
-                cut_results[i] = (ak.sum(cut, axis=1) > 1) & cut_results[i-1]
-
-        # 回傳：最終 selection mask + 帶 flags 的 photons
-        return all_cuts, photons
+            phid_AN2020 = (
+                (photons.r9 > options["AN2020_r9_min"])
+                & (photon_selections.ea_region_abs_eta(photons) < options["AN2020_abs_eta_max"])
+                & (photons.hoe_PUcorr < options["AN2020_hoe_max"])
+                & pixel_veto
+                & (photons.mvaID > options["AN2020_mvaID_min"])
+                & ((trk_iso / photons.pt) < options["AN2020_trkIso_rel_max"])
+                & shower_iso
+            )
+        return selection, ak.with_field(photons, phid_AN2020, "pass_phid_AN2020")
 
     @staticmethod
     def _calibrate_mlphoton(ml, photons):
         """Scale MLPhoton pt by pt/pt_raw of the nearest NanoAOD photon within
         MLPHOTON_PHOTON_MATCH_DR; unmatched candidates keep their raw pt (ratio 1).
-        Adds pt_uncalib and pho_match_dR (DUMMY_VALUE when there is no photon)."""
+        The PF-added pt gets the same factor. Adds pt_uncalib and pho_match_dR (DUMMY_VALUE when there is no photon)."""
         if "pt_raw" not in photons.fields:
             raise RuntimeError(
                 "[za_tagger_merged] Photon.pt_raw is missing, so the MLPhoton EGM calibration "
@@ -2555,6 +2103,7 @@ class ZaTaggerRun3(Tagger):
         ml = ak.with_field(ml, ml.pt, "pt_uncalib")
         ml = ak.with_field(ml, dr_min, "pho_match_dR")
         ml = ak.with_field(ml, ml.pt * corr, "pt")
+        ml = ak.with_field(ml, ml.ptPF * corr, "ptPF")
         return ml
 
     def _compute_alp_iso(self, all_photons, alp_cand, dr_cone=0.3):
@@ -2675,29 +2224,16 @@ class ZaTaggerRun3(Tagger):
         return ak.Array(iso_full_np)
 
     def select_FSRphotons(self, FSRphotons, electrons, muons, photons, options):
-        
-        FSR_pt_cut = FSRphotons.pt > options["pt"]
-        FSR_eta_cut = abs(FSRphotons.eta) < options["eta"]
-
-        FSR_iso_cut = FSRphotons.relIso03 < options["iso"]
-        FSR_dROverEt2_cut = FSRphotons.dROverEt2 < options["dROverEt2"]
-        
-        # Clean FSR photons by checking dR with electrons
-        FSRphoton_clean_electrons = object_selections.delta_R(FSRphotons, electrons, 0.001)
-
-        # Discard FSRphoton if dR(FSRphoton, lep) > 0.5
-        dR0p5_FSRphoton_lep = object_selections.delta_R(FSRphotons, electrons, 0.5) & object_selections.delta_R(FSRphotons, muons, 0.5)
-        FSRphoton_lep_indR0p5 = ~dR0p5_FSRphoton_lep
-
-        photons_sorted = photons[ak.argsort(photons.pt, ascending=False)]
-
-        lead_photons = photons_sorted[:, :1]
-
-        FSRphoton_clean_photons = object_selections.delta_R(FSRphotons, lead_photons, 0.2)
-
-        FSR_all_cuts = FSR_pt_cut & FSR_eta_cut & FSR_iso_cut & FSR_dROverEt2_cut & FSRphoton_clean_electrons & FSRphoton_lep_indR0p5 & FSRphoton_clean_photons
-
-        return FSR_all_cuts
+        """FSR photon selection of the resolved analysis. The copy that was here never selected a photon: the
+        dR to an empty (None) electron collection made the whole mask None."""
+        return photon_selections.select_resolved_fsr_photons(
+            FSRphotons=FSRphotons,
+            electrons=electrons,
+            muons=muons,
+            photons=photons,
+            options=options,
+            tagger=self,
+        )
 
     def assign_fsr_photon(self, leptons, fsr_photons):
         

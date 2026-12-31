@@ -210,12 +210,15 @@ LABELS_COMMON = {
     "ph_lepovlp": r"$2\gamma$ lepton/$\gamma$ overlap",
     "g_kin_cut": "Photon Kinematic Cuts",
     "has_2g_cand": r"$N_{\gamma}\geq 2$ ($a$ candidate)",
-    "sel_h": r"$95\,\mathrm{GeV} < m_{ll\gamma\gamma} < 180\,\mathrm{GeV}$",
+    "sel_h": r"$90\,\mathrm{GeV} < m_{ll\gamma\gamma} < 200\,\mathrm{GeV}$",
     "sel_h_1": r"$m_{ll} + m_{ll\gamma\gamma} > 185\,\mathrm{GeV}$",
     "sel_h_2": r"$95\,\mathrm{GeV} < m_{ll\gamma\gamma} < 180\,\mathrm{GeV}$",
     # merged-specific steps
     "has_1merged": r"$N_{\Gamma}^{\rm AN2020}=1$",
     "has_1MLPhoton_diphoton": r"$N_{\rm MLPhoton}^{\rm dip}>0.5=1$",
+    "has_IDphoton_EB": r"$N_{\gamma}^{\rm barrel, ID}\geq1$",
+    "has_MLPhoton": r"$\Delta R(\Gamma,\gamma) < 0.1$",
+    "MLPhoton_mass_nonneg": r"$m_{\Gamma} \geq 0$",
     "event": "Event Filtering",
     "all cuts": "Total Baseline Events",
 }

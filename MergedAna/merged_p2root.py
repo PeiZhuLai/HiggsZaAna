@@ -45,7 +45,6 @@ SEL = "pass_allcuts_merged_ML"
 # failures) keeps using the full stored flag. Once HiggsDNA is re-run with the
 # >=1 tagger, the stored flag is already correct and this toggle is unnecessary.
 SEL_GE1 = os.environ.get("SEL_MERGED_GE1", "0") == "1"
-ROI_VAR = "MLPhoton_lead_mass"
 
 # Signal ML parquet (all 9 sub-GeV mass points; nominal + 16 syst per tag).
 #
@@ -59,8 +58,15 @@ ROI_VAR = "MLPhoton_lead_mass"
 _ML_VER = os.environ.get("MERGED_ML_VERSION", "old")
 # Only the production with the photon-lepton dR>0.3 cleaning inside the tagger is supported; the
 # earlier parquet_merged_DNA_tmp / parquet_friend pair (no cleaning) is retired.
-if _ML_VER != "old":
-    raise SystemExit(f"MERGED_ML_VERSION={_ML_VER}: no lepton-cleaned data production with this model yet")
+if _ML_VER not in ("old", "v8b"):
+    raise SystemExit(f"MERGED_ML_VERSION={_ML_VER}: no lepton-cleaned data production with this model")
+# v8b: regressor trained on the gun with continuous mass; merged photon = cluster plus the PF photons missing
+# in it, matched to the leading barrel photon with the resolved photon ID, no classifier, m >= 0, and the same
+# 90-200 GeV Higgs window as resolved (za_tagger_merged on the branch merged_v8b).
+# old: EXO-22-022 model, cluster only, classifier > 0.5, 95-180 GeV.
+_SUF = "PF" if _ML_VER == "v8b" else ""
+ROI_VAR = "MLPhoton_lead_mass" + _SUF
+RESOLVED_H_WINDOW = (90.0, 200.0) if _ML_VER == "v8b" else (95.0, 180.0)
 _PROD = os.environ.get("MERGED_PROD", "lepclean")
 if _PROD != "lepclean":
     raise SystemExit(f"MERGED_PROD={_PROD!r}: only 'lepclean' is supported (the old production is retired)")
@@ -71,6 +77,9 @@ SIG_ML = f"/eos/cms/store/group/phys_susy/pelai/HZa_merged/{_SIG_BASE}/Sig_MC_ML
 # <tag>/merged/) and Data_2024_* — one glob picks up every per-dataset merged file.
 DATA_ML_GLOB = (f"/eos/cms/store/group/phys_susy/pelai/HZa_merged/{_DATA_BASE}/"
                 "Data_202*_*/*/merged_nominal.parquet")
+if _ML_VER == "v8b":
+    SIG_ML = "/eos/cms/store/group/phys_susy/pelai/HZa_merged/parquet_merged_v8b"
+    DATA_ML_GLOB = f"{SIG_ML}/Data_20*_*/*/merged_nominal.parquet"
 
 # Per-mA ROI window on MLPhoton_lead_mass = [q16, q84] of the signal reco
 # distribution (contains the central 68% of signal; tracks m_a).
@@ -103,7 +112,9 @@ _ROI_WINDOWS_BY_VER = {
         "M0p7": (0.311, 0.761), "M0p8": (0.325, 0.852), "M0p9": (0.330, 0.938),
     },
 }
-ROI_WINDOWS = _ROI_WINDOWS_BY_VER[_ML_VER]
+# v8b: [q16, q84] of MLPhoton_lead_massPF of the selected signal; to be filled in after the v8b signal production
+# (a mass without a window stops the script).
+ROI_WINDOWS = _ROI_WINDOWS_BY_VER.get(_ML_VER, {})
 
 # Chain label -> signal parquet tag (mA_MLNANO_<tag>_2024). The merged 1 GeV point is
 # labelled 1p0 so that its signal models and datacards (named <label>_...) never
@@ -113,7 +124,7 @@ PARQUET_TAG = {"M1p0": "M1"}
 # Masses that the resolved analysis also covers: events with a resolved candidate are
 # removed so the two categories stay disjoint and can be combined. The resolved
 # preselection flag of the tagger, pass_allcuts_resolved, equals
-#   ALP_mass > 0 (Z + two-photon candidate) and 95 < H_mass < 180
+#   ALP_mass > 0 (Z + two-photon candidate) and H_mass in RESOLVED_H_WINDOW
 # event by event (0 differences in 6 signal samples), and only these columns are in the
 # data friend parquet, so signal and data are vetoed on them.
 RESOLVED_VETO_TAGS = {"M1p0"}
@@ -158,8 +169,8 @@ SYST_MAP = {
 }
 
 _Z = ["Z_pt", "Z_eta", "Z_phi", "Z_mass"]
-_ML = ["MLPhoton_lead_pt", "MLPhoton_lead_eta", "MLPhoton_lead_phi", "MLPhoton_lead_mass"]
-_COLS = _Z + _ML + _LEP_ANG + _VETO_COLS + [SEL, "n_MLPhoton_diphoton", "weight_central", "Z_lead_lepton_id",
+_ML = [f"MLPhoton_lead_{x}{_SUF}" for x in ("pt", "eta", "phi", "mass")]
+_COLS = _Z + _ML + ["MLPhoton_lead_eta", "MLPhoton_lead_phi"] + _LEP_ANG + _VETO_COLS + [SEL, "n_MLPhoton_diphoton", "weight_central", "Z_lead_lepton_id",
                     "MLPhoton_lead_pfIsolation",
                     "run", "luminosityBlock", "event"]  # run/lumi/event for data event-dedup
 
@@ -186,8 +197,7 @@ def _h_merged_ml_mass(d):
     """CMS_hza_mass = (Z + MLPhoton_lead).mass, recomputed per event."""
     Ez, zx, zy, zz = _p4(d["Z_pt"].to_numpy(), d["Z_eta"].to_numpy(),
                          d["Z_phi"].to_numpy(), d["Z_mass"].to_numpy())
-    Eg, gx, gy, gz = _p4(d["MLPhoton_lead_pt"].to_numpy(), d["MLPhoton_lead_eta"].to_numpy(),
-                         d["MLPhoton_lead_phi"].to_numpy(), d["MLPhoton_lead_mass"].to_numpy())
+    Eg, gx, gy, gz = _p4(*(d[c].to_numpy() for c in _ML))
     E = Ez + Eg; px = zx + gx; py = zy + gy; pz = zz + gz
     return np.sqrt(np.clip(E * E - px * px - py * py - pz * pz, 0.0, None))
 
@@ -208,7 +218,7 @@ def load(path, tag, mlo, mhi, use_weight=True):
     if not fs:
         return None
     have = pq.ParquetFile(fs[0]).schema.names
-    want = [c for c in _COLS if c in have]
+    want = [c for c in dict.fromkeys(_COLS) if c in have]
     d = pq.read_table(fs[0], columns=want).to_pandas()
     if SEL_GE1 and "n_MLPhoton_diphoton" in d.columns:
         d = d[d["n_MLPhoton_diphoton"] >= 1]
@@ -221,7 +231,7 @@ def load(path, tag, mlo, mhi, use_weight=True):
         if missing:
             raise RuntimeError(f"{fs[0]}: resolved veto for {tag} needs {missing}")
         resolved = (d["ALP_mass"].fillna(-999).to_numpy() > 0) & \
-                   (d["H_mass"].to_numpy() > 95) & (d["H_mass"].to_numpy() < 180)
+                   (d["H_mass"].to_numpy() > RESOLVED_H_WINDOW[0]) & (d["H_mass"].to_numpy() < RESOLVED_H_WINDOW[1])
         _veto_stats["before"] += len(d)
         _veto_stats["removed"] += int(resolved.sum())
         d = d[~resolved]
@@ -258,7 +268,10 @@ def load(path, tag, mlo, mhi, use_weight=True):
     m = np.isfinite(h) & (h > mlo) & (h < mhi)
     out = {"CMS_hza_mass": h[m].astype("float64")}
     if Z_REFIT:
-        r = z_refit.add_refit_branches(d[m].copy(), z_refit.era_from_path(fs[0]), (("H", "MLPhoton_lead"),))
+        dm = d[m].copy()
+        for x, c in zip(("pt", "eta", "phi", "mass"), _ML):
+            dm[f"MLPhoton_lead_{x}"] = dm[c]
+        r = z_refit.add_refit_branches(dm, z_refit.era_from_path(fs[0]), (("H", "MLPhoton_lead"),))
         out["CMS_hza_mass_refit"] = r["H_mass_refit"].to_numpy()
     if use_weight and "weight_central" in d.columns:
         out["weight"] = d["weight_central"].to_numpy()[m].astype("float64")
@@ -293,7 +306,7 @@ def _report_lepclean(label):
 
 def build_signal(tag, indir, mlo, mhi):
     _report_lepclean("")
-    base = f"{indir}/mA_MLNANO_{PARQUET_TAG.get(tag, tag)}_2024"
+    base = f"{indir}/mA_MLNANO_{PARQUET_TAG.get(tag, tag)}_2024" if _ML_VER == "old" else f"{indir}/mA_{PARQUET_TAG.get(tag, tag)}/mA_{PARQUET_TAG.get(tag, tag)}_2024"
     if not os.path.isdir(base):
         print(f"[{tag}] no signal ML dir {base}")
         return None
@@ -329,7 +342,9 @@ def build_data(tag, data_glob, mlo, mhi):
     # A short glob silently drops whole datasets (the 2024 partial-merge episode
     # looked exactly like a normal run). For the lepclean production the full set
     # is known: 32 x 2024 + 36 x 2022/23.
-    want = int(os.environ.get("MERGED_EXPECT_DATA_FILES", "68" if _PROD == "lepclean" else "0"))
+    if _ML_VER != "old" and "MERGED_EXPECT_DATA_FILES" not in os.environ:
+        raise SystemExit(f"[data {tag}] set MERGED_EXPECT_DATA_FILES to the number of data files of this production")
+    want = int(os.environ.get("MERGED_EXPECT_DATA_FILES", "68" if _ML_VER == "old" else "0"))
     if want and len(fs) != want:
         raise SystemExit(f"[data {tag}] {len(fs)} data parquet files, expected {want} ({data_glob})")
     parts = []

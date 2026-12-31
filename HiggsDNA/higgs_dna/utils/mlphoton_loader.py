@@ -34,14 +34,13 @@ import uproot
 # Branches we pull out of each MLNanoAOD file. Must exactly match the slim
 # producer (Prod_MLNanoAOD_run3_{mc,data}.py).
 _ID_BRANCHES = ["run", "luminosityBlock", "event"]
-_ML_BRANCHES = [
-    "nMLPhoton",
-    "MLPhoton_pt", "MLPhoton_eta", "MLPhoton_phi", "MLPhoton_mass",
-    "MLPhoton_massEnergyRatio",
-    "MLPhoton_diphotonScore", "MLPhoton_monophotonScore", "MLPhoton_hadronScore",
-    "MLPhoton_pfIsolation",
-    "MLPhoton_r1", "MLPhoton_r2", "MLPhoton_r3",
+ML_FIELDS = [
+    "pt", "eta", "phi", "mass", "massEnergyRatio",
+    "ptPF", "etaPF", "phiPF", "massPF", "pfAddN",   # with the PF photons added back (v8b production)
+    "diphotonScore", "monophotonScore", "hadronScore",
+    "pfIsolation", "r1", "r2", "r3",
 ]
+_ML_BRANCHES = ["nMLPhoton"] + [f"MLPhoton_{f}" for f in ML_FIELDS]
 
 
 def _normalize_lfn(url_or_lfn: str) -> str:
@@ -92,8 +91,13 @@ def _load_ml_chunk(ml_path: str) -> ak.Array | None:
         try:
             with uproot.open(ml_path) as f:
                 tree = f["Events"]
+                missing = sorted(set(_ML_BRANCHES) - set(tree.keys()))
+                if missing:
+                    raise MLPhotonFriendError(f"{ml_path}: no {missing}; MLNanoAOD from before the v8b production?")
                 arrs = tree.arrays(_ID_BRANCHES + _ML_BRANCHES, library="ak")
             break
+        except MLPhotonFriendError:
+            raise
         except Exception as e:
             if attempt == READ_RETRIES:
                 if STRICT:
@@ -241,72 +245,17 @@ def attach_mlphoton(
     n_ml_arr = ak.to_numpy(ml_all.nMLPhoton)
     # offsets in the original (unsorted) ml_all
     ml_offsets = np.concatenate([[0], np.cumsum(n_ml_arr)])
-    # gather function: for each main event, find its ML row, take the
-    # slice [ml_offsets[row]:ml_offsets[row+1]] of each MLPhoton_* branch.
-    out_pt   = []
-    out_eta  = []
-    out_phi  = []
-    out_mass = []
-    out_mer  = []
-    out_dip  = []
-    out_mon  = []
-    out_had  = []
-    out_iso  = []
-    out_r1   = []
-    out_r2   = []
-    out_r3   = []
-    out_n    = np.zeros(len(main_run), dtype=np.int32)
-
-    pt   = ak.to_numpy(ak.flatten(ml_all.MLPhoton_pt))
-    eta  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_eta))
-    phi  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_phi))
-    mass = ak.to_numpy(ak.flatten(ml_all.MLPhoton_mass))
-    mer  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_massEnergyRatio))
-    dip  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_diphotonScore))
-    mon  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_monophotonScore))
-    had  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_hadronScore))
-    iso  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_pfIsolation))
-    r1a  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_r1))
-    r2a  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_r2))
-    r3a  = ak.to_numpy(ak.flatten(ml_all.MLPhoton_r3))
-
-    for i, row in enumerate(matched):
-        if row < 0:
-            continue
-        lo = int(ml_offsets[row])
-        hi = int(ml_offsets[row + 1])
-        out_n[i] = hi - lo
-        out_pt.append(pt[lo:hi]);    out_eta.append(eta[lo:hi]);   out_phi.append(phi[lo:hi])
-        out_mass.append(mass[lo:hi]);out_mer.append(mer[lo:hi])
-        out_dip.append(dip[lo:hi]);  out_mon.append(mon[lo:hi]);   out_had.append(had[lo:hi])
-        out_iso.append(iso[lo:hi])
-        out_r1.append(r1a[lo:hi]);   out_r2.append(r2a[lo:hi]);    out_r3.append(r3a[lo:hi])
-
-    # Some main events have no match → emit empty arrays for them
-    def _build_jagged(values_list: list, n: np.ndarray):
-        # Build a jagged ak.Array of length len(n), in order:
-        counts = n.copy()
-        # values_list contains arrays only for matched rows; unmatched rows
-        # contributed nothing. So we interleave by counts.
-        full = np.concatenate(values_list) if values_list else np.array([], dtype=np.float64)
-        return ak.unflatten(full, counts)
-
+    # For each main event, take the slice [ml_offsets[row]:ml_offsets[row+1]] of each MLPhoton_* branch;
+    # events without a match get an empty list.
+    ok = matched >= 0
+    out_n = np.zeros(len(main_run), dtype=np.int64)
+    out_n[ok] = n_ml_arr[matched[ok]]
+    first = np.repeat(ml_offsets[matched[ok]], out_n[ok])
+    within = np.arange(out_n.sum()) - np.repeat(np.cumsum(out_n[ok]) - out_n[ok], out_n[ok])
+    take = (first + within).astype(np.int64)
     events_with_ml = ak.with_field(
         events,
-        ak.zip({
-            "pt":              _build_jagged(out_pt, out_n),
-            "eta":             _build_jagged(out_eta, out_n),
-            "phi":             _build_jagged(out_phi, out_n),
-            "mass":            _build_jagged(out_mass, out_n),
-            "massEnergyRatio": _build_jagged(out_mer, out_n),
-            "diphotonScore":   _build_jagged(out_dip, out_n),
-            "monophotonScore": _build_jagged(out_mon, out_n),
-            "hadronScore":     _build_jagged(out_had, out_n),
-            "pfIsolation":     _build_jagged(out_iso, out_n),
-            "r1":              _build_jagged(out_r1, out_n),
-            "r2":              _build_jagged(out_r2, out_n),
-            "r3":              _build_jagged(out_r3, out_n),
-        }),
+        ak.zip({f: ak.unflatten(ak.to_numpy(ak.flatten(ml_all[f"MLPhoton_{f}"]))[take], out_n) for f in ML_FIELDS}),
         "MLPhoton",
     )
     _log(f"[mlphoton] attached {len(main_run)} events ({n_unmatched} unmatched)")
@@ -319,12 +268,7 @@ def _attach_empty(events: ak.Array) -> ak.Array:
     empty = ak.unflatten(np.array([], dtype=np.float32), np.zeros(n, dtype=np.int32))
     return ak.with_field(
         events,
-        ak.zip({
-            "pt":              empty, "eta":             empty, "phi":             empty,
-            "mass":            empty, "massEnergyRatio": empty,
-            "diphotonScore":   empty, "monophotonScore": empty, "hadronScore":     empty,
-            "pfIsolation":     empty, "r1": empty, "r2": empty, "r3": empty,
-        }),
+        ak.zip({f: empty for f in ML_FIELDS}),
         "MLPhoton",
     )
 

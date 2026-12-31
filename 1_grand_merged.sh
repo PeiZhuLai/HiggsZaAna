@@ -42,7 +42,7 @@
 # =============================================================================
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-/afs/cern.ch/work/p/pelai/HZa/HiggsZaAna}"
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"   # the checkout this script is in
 MERGED_DIR="${MERGED_DIR:-${PROJECT_DIR}/MergedAna}"
 EOS="${EOS:-/eos/cms/store/group/phys_susy/pelai/HZa_merged}"
 CMSSW_SRC="${CMSSW_SRC:-/afs/cern.ch/work/p/pelai/HZa/flashgg_run3/CMSSW_14_1_0_pre4/src}"
@@ -57,7 +57,10 @@ SIG_ML_DIR="${SIG_ML_DIR:-}"
 # production (old MLPhoton model) and absolute photon isolation < 20 GeV (energy in
 # the 0.3 cone other than the photon; MergedAna/photon_sel_scan/).
 export MERGED_PROD="${MERGED_PROD:-lepclean}"
-export MERGED_PHO_ABSISO_MAX="${MERGED_PHO_ABSISO_MAX:-20}"
+# The isolation cut has no scale factor and is only kept to reproduce the old-model results; the v8b
+# selection (MERGED_ML_VERSION=v8b) does not use it.
+export MERGED_ML_VERSION="${MERGED_ML_VERSION:-v8b}"
+export MERGED_PHO_ABSISO_MAX="${MERGED_PHO_ABSISO_MAX:-$([ "$MERGED_ML_VERSION" = old ] && echo 20 || echo 0)}"
 
 # Mass points (flashgg label form, e.g. 0p5 == m_a 0.5 GeV, 1p0 == 1 GeV) and channels.
 MASSES="${MASSES:-0p1 0p2 0p3 0p4 0p5 0p6 0p7 0p8 0p9 1p0}"
@@ -124,6 +127,7 @@ RUN_BLIND="${RUN_BLIND:-1}"
 
 # Outputs older than this stamp are from an earlier run: the stages write to fixed
 # paths, so an existence check alone passes on a failed stage.
+mkdir -p "${MERGED_DIR}/logs"
 CHAIN_STAMP=$(mktemp "${MERGED_DIR}/logs/.chain_start.XXXXXX")
 trap 'rm -f "$CHAIN_STAMP"' EXIT
 fresh() { [[ -f "$1" && "$1" -nt "$CHAIN_STAMP" ]]; }
