@@ -98,6 +98,11 @@ process.mlphotonsTable = cms.EDProducer(
         r1=Var("r1()", float, doc="shower-shape ratio r1"),
         r2=Var("r2()", float, doc="shower-shape ratio r2"),
         r3=Var("r3()", float, doc="shower-shape ratio r3"),
+        pfAddN=Var("pfAddN()", int, doc="number of PF photons (pT > 2, dR < 0.15, no crystals in MiniAOD) added to the cluster"),
+        ptPF=Var("ptPF()", float, doc="pt of the cluster plus the added PF photons"),
+        etaPF=Var("etaPF()", float, doc="eta of the cluster plus the added PF photons"),
+        phiPF=Var("phiPF()", float, doc="phi of the cluster plus the added PF photons"),
+        massPF=Var("massPF()", float, doc="mass of the cluster plus the added PF photons; equal to mass if none"),
     ),
 )
 

@@ -115,6 +115,8 @@ void MLPhotonProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup
   iEvent.getByToken(vtxToken, vtxs);
   const reco::Vertex &pvtx = vtxs->front();
 
+  const auto orphans = orphanPhotons(*pfCand, *HEB, pvtx.z());
+
   //Setting up data types for onnx runtime
   static const int isize = 30;
   std::vector<std::string> class_input_names;
@@ -175,6 +177,19 @@ void MLPhotonProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup
     math::PtEtaPhiMLorentzVector p4 = calculateLorentzVector(moe, energy, eta, phi, pvtx.z());
 
     reco::MLPhoton mlpho(p4, pvtx.position());
+
+    // Add back the photons that are missing from the cluster; a cluster with m < 0 counts as massless
+    const float mPos = std::clamp(moe, 0.f, 0.9f) * energy;
+    math::XYZTLorentzVector p4PF(math::PtEtaPhiMLorentzVector(
+        std::sqrt(energy * energy - mPos * mPos) / std::cosh(p4.eta()), p4.eta(), phi, mPos));
+    int nPF = 0;
+    for (const auto& o : orphans) {
+      if (reco::deltaR(o.eta(), o.phi(), p4.eta(), phi) < PFADD_DR) {
+        p4PF += o;
+        ++nPF;
+      }
+    }
+    mlpho.setP4PF(nPF ? math::PtEtaPhiMLorentzVector(p4PF) : p4, nPF);
 
     // Calculate PF Isolation
     float pfCandE = 0;
@@ -253,6 +268,34 @@ std::pair<int, float> MLPhotonProducer::FindNearest(Cluster C1, std::vector<Clus
 		}
 	}
 	return std::make_pair(index, minR);
+}
+
+std::vector<math::XYZTLorentzVector> MLPhotonProducer::orphanPhotons(const std::vector<pat::PackedCandidate>& pfCands,
+                                                                     const EcalRecHitCollection& hits,
+                                                                     float zpv) const {
+  // Barrel PF photons with (almost) no rechits in the 5x5 crystals around them
+  std::vector<math::XYZTLorentzVector> out;
+  for (const auto& c : pfCands) {
+    if (c.pdgId() != 22 || c.pt() <= PFADD_PT || std::abs(c.eta()) > 1.6)
+      continue;
+    const float etaDet = std::asinh(std::sinh(c.eta()) + zpv / 129.0f);
+    if (std::abs(etaDet) > 1.479f)
+      continue;
+    const int ring = std::min(int(std::abs(etaDet) / 0.0174f), 84);    // 0..84 on each side
+    const int row = etaDet > 0 ? 85 + ring : 84 - ring;               // 0..169, no ieta = 0
+    const int col = int(std::floor(c.phi() * 180. / M_PI)) + 370;     // iphi - 1, plus 360
+    float e5x5 = 0;
+    for (int r = std::max(row - 2, 0); r <= std::min(row + 2, 169); ++r) {
+      for (int k = col - 2; k <= col + 2; ++k) {
+        const auto h = hits.find(EBDetId(r < 85 ? r - 85 : r - 84, k % 360 + 1));
+        if (h != hits.end())
+          e5x5 += h->energy();
+      }
+    }
+    if (e5x5 < PFADD_E5X5 * c.energy())
+      out.emplace_back(c.px(), c.py(), c.pz(), c.energy());
+  }
+  return out;
 }
 
 math::PtEtaPhiMLorentzVector MLPhotonProducer::calculateLorentzVector(float moe, float energy, float eta, float phi, float zpv){

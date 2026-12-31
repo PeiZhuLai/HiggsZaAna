@@ -14,6 +14,7 @@
 
 #include "DataFormats/CaloRecHit/interface/CaloCluster.h"
 #include "DataFormats/EcalRecHit/interface/EcalRecHit.h"
+#include "DataFormats/EcalRecHit/interface/EcalRecHitCollections.h"
 
 #include "Geometry/CaloGeometry/interface/CaloGeometry.h"
 #include "Geometry/CaloGeometry/interface/CaloSubdetectorGeometry.h"
@@ -75,6 +76,14 @@ class MLPhotonProducer : public edm::stream::EDProducer<> {
 
       const double MATCH_DR = 0.15; //Cluster Size
       const double ISO_DR = 0.3; //Isolation Cone Size
+
+      // PF photons added back to a cluster: MiniAOD keeps only part of the crystals, so a
+      // photon of the pair can be missing from the cluster and still be a PF candidate
+      static constexpr float PFADD_DR = 0.15;      // from the cluster, both seen from the vertex
+      static constexpr float PFADD_PT = 2.0;       // GeV
+      static constexpr float PFADD_E5X5 = 0.3;     // max E(5x5 rechits) / E(PF photon)
+      std::vector<math::XYZTLorentzVector> orphanPhotons(const std::vector<pat::PackedCandidate>& pfCands,
+                                                         const EcalRecHitCollection& hits, float zpv) const;
       edm::EDGetTokenT<std::vector<reco::CaloCluster>> clustersToken;
       edm::EDGetTokenT<edm::SortedCollection<EcalRecHit,edm::StrictWeakOrdering<EcalRecHit> >> HEEToken;
       edm::EDGetTokenT<edm::SortedCollection<EcalRecHit,edm::StrictWeakOrdering<EcalRecHit> >> HEBToken;
