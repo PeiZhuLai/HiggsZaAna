@@ -263,6 +263,8 @@ def main() -> int:
     ap.add_argument("--resume", default=None, help="a .pt to evaluate or continue from")
     ap.add_argument("--max-train", type=int, default=0,
                     help="cap training rows (0 = all); for quick timing tests")
+    ap.add_argument("--nf", type=int, default=16, help="convolution channels")
+    ap.add_argument("--nh", type=int, default=64, help="units of the first dense layer; the second has a quarter")
     ap.add_argument("--seed", type=int, default=1234)
     args = ap.parse_args()
 
@@ -290,7 +292,7 @@ def main() -> int:
         with np.load(os.path.join(args.packed, "regressor_train.npz")) as _z:
             _t = _z["moe_true"].astype(np.float64)
         _t = _t[np.isfinite(_t) & (_t >= 0)]
-        model = MLPhotonRegressorLinear()
+        model = MLPhotonRegressorLinear(nf=args.nf, nh=args.nh)
         model.set_target_scale(_t)
         print(f"[train] linear-target scale: mu={float(model.mu):.5f} "
               f"sigma={float(model.sigma):.5f}")
@@ -300,13 +302,14 @@ def main() -> int:
         with np.load(os.path.join(args.packed, "regressor_train.npz")) as _z:
             _t = _z["moe_true"].astype(np.float64)
         _t = _t[np.isfinite(_t) & (_t > 0)]
-        model = MLPhotonRegressorLog()
+        model = MLPhotonRegressorLog(nf=args.nf, nh=args.nh)
         model.set_target_scale(np.log(_t))
         print(f"[train] log-target scale: mu={float(model.mu):.4f} "
               f"sigma={float(model.sigma):.4f}")
         model = model.to(device)
     else:
         model = MLPhotonRegressor().to(device)
+    print(f"[train] parameters: {sum(p.numel() for p in model.parameters())}")
     if args.warm_start:
         load_onnx_weights(model, args.warm_start)
         print(f"[train] warm-started from {args.warm_start}")

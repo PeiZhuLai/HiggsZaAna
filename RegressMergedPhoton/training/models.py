@@ -67,15 +67,15 @@ class MLPhotonClassifier(nn.Module):
 class MLPhotonRegressor(nn.Module):
     """Regresses m/E from the SUM-NORMALISED image plus the cluster eta."""
 
-    def __init__(self, nf: int = 16):
+    def __init__(self, nf: int = 16, nh: int = 64):      # defaults = the deployed size
         super().__init__()
         self.conv1 = nn.Conv2d(1, nf, 7, padding=2)
         self.conv2 = nn.Conv2d(nf, nf, 5, padding=2)
         self.conv3 = nn.Conv2d(nf, nf, 4, padding=2)
         self.conv4 = nn.Conv2d(nf, nf, 3, padding=1)   # pad 1 here, 2 in the classifier
-        self.fc1 = nn.Linear(nf * 7 * 7, 64)
-        self.fc2 = nn.Linear(64 + 1, 16)
-        self.fc3 = nn.Linear(16, 1)
+        self.fc1 = nn.Linear(nf * 7 * 7, nh)
+        self.fc2 = nn.Linear(nh + 1, nh // 4)
+        self.fc3 = nn.Linear(nh // 4, 1)
 
     def forward(self, img, eta):
         x = F.relu(self.conv1(img))
@@ -120,8 +120,8 @@ class MLPhotonRegressorLog(MLPhotonRegressor):
     the ONNX graph on export. Set them from the training sample before fitting.
     """
 
-    def __init__(self, nf: int = 16, mu: float = 0.0, sigma: float = 1.0):
-        super().__init__(nf=nf)
+    def __init__(self, nf: int = 16, nh: int = 64, mu: float = 0.0, sigma: float = 1.0):
+        super().__init__(nf=nf, nh=nh)
         self.register_buffer("mu", torch.tensor(float(mu)))
         self.register_buffer("sigma", torch.tensor(float(sigma)))
 

@@ -42,8 +42,10 @@ def load(spec):
     name, rest = spec.split("=", 1)
     kind, path = rest.split(":", 1)
     if kind in ("log", "linear"):
-        model = MLPhotonRegressorLog() if kind == "log" else MLPhotonRegressorLinear()
-        model.load_state_dict(torch.load(path, map_location="cpu"))
+        state = torch.load(path, map_location="cpu")
+        size = dict(nf=state["conv1.weight"].shape[0], nh=state["fc1.weight"].shape[0])
+        model = (MLPhotonRegressorLog if kind == "log" else MLPhotonRegressorLinear)(**size)
+        model.load_state_dict(state)
     elif kind == "deployed":
         model = MLPhotonRegressor()
         load_onnx_weights(model, path)
