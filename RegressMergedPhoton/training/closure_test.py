@@ -42,6 +42,9 @@ DEFAULT_DATA_DIR = os.path.join(
 # are expected; anything looser than this means a real preprocessing difference.
 RTOL = 1e-4
 ATOL = 1e-6
+# m/E of the linear regressor crosses zero, where a pure relative difference is only
+# rounding: floor of the denominator for these two
+FLOOR = {"moe": 1e-3, "mass": 1e-2}
 
 COMPARE = [
     ("mass", "ml_mass"),
@@ -58,8 +61,8 @@ COMPARE = [
 ]
 
 
-def rel_diff(a: float, b: float) -> float:
-    denom = max(abs(a), abs(b), ATOL)
+def rel_diff(a: float, b: float, floor: float = ATOL) -> float:
+    denom = max(abs(a), abs(b), floor)
     return abs(a - b) / denom
 
 
@@ -151,7 +154,7 @@ def main() -> int:
             for name, br in COMPARE:
                 a = float(off[name])
                 b = float(np.asarray(data[br][iev])[j])
-                d = rel_diff(a, b)
+                d = rel_diff(a, b, FLOOR.get(name, ATOL))
                 if d > worst[name][0]:
                     worst[name] = (d, (iev, i, a, b))
                 if d > RTOL and len(failures) < 200:

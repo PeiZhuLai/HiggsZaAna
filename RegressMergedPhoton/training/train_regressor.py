@@ -54,7 +54,8 @@ def load_split(packed, split, keep_zero=False, neg_band=0.0, seed=0):
     neg_band > 0, a fixed random half of the rows with 0 < m/E < neg_band get
     -m/E. Every metric is computed against moe_true, never against label.
     keep_zero keeps the m/E = 0 single-photon anchors (linear head only; the
-    log head cannot represent them).
+    log head cannot represent them). A pack may carry its own signed `label`
+    (gun/make_gun_packs.py, v8b); it is then used as is.
     """
     path = os.path.join(packed, f"regressor_{split}.npz")
     with np.load(path) as z:
@@ -64,16 +65,18 @@ def load_split(packed, split, keep_zero=False, neg_band=0.0, seed=0):
         energy = z["energy"].astype(np.float32)
         mgen = (z["m_gen"].astype(np.float32) if "m_gen" in z.files
                 else np.full(len(moe), np.nan, dtype=np.float32))
+        label = z["label"].astype(np.float32) if "label" in z.files else moe.copy()
     # regressor input is the sum-normalised image (see cluster_py)
     img = img.reshape(-1, 1, 30, 30)
     sums = img.sum(axis=(1, 2, 3), keepdims=True)
-    img = np.divide(img, sums, out=np.zeros_like(img), where=sums > 0)
+    img /= np.where(sums > 0, sums, 1.0)          # in place: the gun packs are 4 GB
     good = np.isfinite(moe) & ((moe >= 0) if keep_zero else (moe > 0))
     print(f"[data] {split}: {int(good.sum())} rows "
           f"(dropped {int((~good).sum())} with {'negative' if keep_zero else 'non-positive'} "
           f"target; {int(np.sum(moe[good] == 0))} m/E=0 anchors)")
-    img, eta, moe, energy, mgen = img[good], eta[good], moe[good], energy[good], mgen[good]
-    label = moe.copy()
+    if not good.all():
+        img, eta, moe, energy, mgen, label = (
+            x[good] for x in (img, eta, moe, energy, mgen, label))
     if neg_band > 0:
         rng = np.random.default_rng(seed)
         flip = (moe > 0) & (moe < neg_band) & (rng.random(len(moe)) < 0.5)
@@ -91,10 +94,29 @@ def log_mse(model, img, eta, target):
     return F.mse_loss(model.trunk(img, eta), z)
 
 
+def log_welsch(model, img, eta, target, h):
+    """1 - exp(-r^2 / 2h^2) with r = residual in ln(m/E).
+
+    MSE returns the conditional MEAN of ln(m/E), which lies between m_a and the
+    training median whenever the image is ambiguous. This loss saturates for
+    |r| >> h, so for small h its minimum is the conditional MODE: the prediction
+    sits on the most probable mass instead of an average. h must start wide,
+    otherwise far-off rows give no gradient (see --welsch-h0, --anneal)."""
+    r = model.trunk(img, eta) * model.sigma + model.mu - torch.log(target)
+    return torch.mean(1.0 - torch.exp(-0.5 * (r / h) ** 2))
+
+
 def linear_mse(model, img, eta, label):
     """MSE on the standardised LINEAR target -- see MLPhotonRegressorLinear."""
     z = (label - model.mu) / model.sigma
     return F.mse_loss(model.trunk(img, eta), z)
+
+
+def linear_mae(model, img, eta, label):
+    """MAE on the standardised linear target, as arXiv:2204.12313. Its minimum is
+    the conditional median, so the tails pull less than with MSE."""
+    z = (label - model.mu) / model.sigma
+    return F.l1_loss(model.trunk(img, eta), z)
 
 
 def relative_mse(pred, target):
@@ -105,7 +127,7 @@ def relative_mse(pred, target):
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, head="log"):
+def evaluate(model, loader, device, head="log", welsch_h=0.0, linear_loss="mse"):
     """Model selection uses the SAME objective the model is trained on.
 
     The first run selected on relative MSE while training on log MSE. Those
@@ -125,8 +147,10 @@ def evaluate(model, loader, device, head="log"):
     targ_all = torch.cat(targs).numpy().astype(np.float64)
     lab_all = torch.cat(labs).numpy().astype(np.float64)
     # the training objective for the linear head, on the same signed labels
-    lin_loss = float(np.mean(((pred_all - lab_all) / float(model.sigma)) ** 2)) \
-        if head == "linear" else float("nan")
+    lin_loss = float("nan")
+    if head == "linear":
+        r = np.abs(pred_all - lab_all) / float(model.sigma)
+        lin_loss = float(np.mean(r if linear_loss == "mae" else r ** 2))
     anchor = targ_all == 0
     anchor_med = float(np.median(pred_all[anchor])) if anchor.any() else float("nan")
     # everything below describes the real diphoton rows only (m/E > 0)
@@ -143,6 +167,9 @@ def evaluate(model, loader, device, head="log"):
     frac_bad = float(np.mean(~pos[finite])) if finite.any() else 1.0
     log_loss += 10.0 * frac_bad
     loss = {"log": log_loss, "linear": lin_loss}.get(head, rel)
+    if welsch_h > 0:
+        r = np.log(np.maximum(pred[finite], 1e-12)) - np.log(targ[finite])
+        loss = float(np.mean(1.0 - np.exp(-0.5 * (r / welsch_h) ** 2)))
     q16, q50, q84 = np.quantile(ratio, [0.16, 0.5, 0.84])
     return {
         "loss": loss,
@@ -178,10 +205,14 @@ def report_by_mgen(res, energy, mgen):
     m_rec = res["pred_all"] * energy
     print(f"    {'m_gen':>6s} {'N':>7s} {'median':>8s} {'q16':>8s} {'q84':>8s} "
           f"{'width':>7s} {'med/m':>6s} {'frac<0':>6s}")
-    for mg in sorted(set(np.round(mgen[np.isfinite(mgen)], 3))):
-        if mg > 1.0:
+    points = sorted(set(np.round(mgen[np.isfinite(mgen)], 3)))
+    continuous = len(points) > 100       # gun: bins of +-0.05 GeV instead of mass points
+    if continuous:
+        points = [0.0] + [round(0.1 * i, 1) for i in range(1, 15)]
+    for mg in points:
+        if mg > 1.0 and not continuous:
             continue
-        sel = np.isclose(mgen, mg)
+        sel = (np.abs(mgen - mg) < 0.05) if continuous and mg > 0 else np.isclose(mgen, mg, atol=1e-6)
         if sel.sum() < 20:
             continue
         q16, q50, q84 = np.quantile(m_rec[sel], [0.16, 0.5, 0.84])
@@ -213,6 +244,16 @@ def main() -> int:
                          "resolution instead of being cut off there. Keep it "
                          "well under M0p1's m/E (~0.0027), or M0p1 itself gets "
                          "pulled to zero.")
+    ap.add_argument("--linear-loss", choices=("mse", "mae"), default="mse",
+                    help="linear head only")
+    ap.add_argument("--welsch-h", type=float, default=0.0,
+                    help="log head only: final kernel width in ln(m/E) of the "
+                         "mode-seeking loss (0 = MSE). See log_welsch.")
+    ap.add_argument("--welsch-h0", type=float, default=2.0,
+                    help="starting width; shrinks geometrically to --welsch-h")
+    ap.add_argument("--anneal", type=int, default=30,
+                    help="epochs over which the width shrinks; no model is "
+                         "selected before the final width is reached")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--patience", type=int, default=30,
                     help="stop if val loss has not improved for this many epochs")
@@ -238,6 +279,8 @@ def main() -> int:
     if args.neg_band > 0 and args.head != "linear":
         raise SystemExit("--neg-band needs --head linear (the log head cannot "
                          "represent a negative target)")
+    if args.welsch_h > 0 and args.head != "log":
+        raise SystemExit("--welsch-h needs --head log")
     linear = args.head == "linear"
     va, va_energy, va_mgen = load_split(args.packed, "val", keep_zero=linear,
                                         neg_band=args.neg_band, seed=args.seed + 1)
@@ -304,14 +347,20 @@ def main() -> int:
     for ep in range(1, args.epochs + 1):
         t0 = time.time()
         model.train()
+        h, final_h = 0.0, True
+        if args.welsch_h > 0:
+            f = min((ep - 1) / max(args.anneal, 1), 1.0)
+            h = args.welsch_h0 * (args.welsch_h / args.welsch_h0) ** f
+            final_h = f >= 1.0
         tot, nb = 0.0, 0
         for img, eta, moe, lab in train_loader:
             img, eta, moe, lab = img.to(device), eta.to(device), moe.to(device), lab.to(device)
             opt.zero_grad()
             if args.head == "log":
-                loss = log_mse(model, img, eta, moe)
+                loss = (log_welsch(model, img, eta, moe, h) if h > 0
+                        else log_mse(model, img, eta, moe))
             elif linear:
-                loss = linear_mse(model, img, eta, lab)
+                loss = (linear_mae if args.linear_loss == "mae" else linear_mse)(model, img, eta, lab)
             else:
                 loss = relative_mse(model(img, eta), moe)
             loss.backward()
@@ -320,8 +369,10 @@ def main() -> int:
             nb += 1
         train_loss = tot / max(nb, 1)
 
-        res = evaluate(model, val_loader, device, head=args.head)
-        sched.step(res["loss"])
+        res = evaluate(model, val_loader, device, head=args.head,
+                       welsch_h=args.welsch_h, linear_loss=args.linear_loss)
+        if final_h:
+            sched.step(res["loss"])
         lr_now = opt.param_groups[0]["lr"]
         dt = time.time() - t0
         writer.writerow([ep, f"{train_loss:.6f}", f"{res['loss']:.6f}",
@@ -331,7 +382,9 @@ def main() -> int:
         hist.flush()
 
         flag = ""
-        if res["loss"] < best:
+        if not final_h:
+            pass
+        elif res["loss"] < best:
             best = res["loss"]
             since_best = 0
             torch.save(model.state_dict(), os.path.join(args.out, "regressor_best.pt"))
@@ -352,7 +405,8 @@ def main() -> int:
     hist.close()
 
     model.load_state_dict(torch.load(os.path.join(args.out, "regressor_best.pt")))
-    final = evaluate(model, val_loader, device, head=args.head)
+    final = evaluate(model, val_loader, device, head=args.head,
+                     welsch_h=args.welsch_h, linear_loss=args.linear_loss)
     print(f"\n[train] best model: val loss {final['loss']:.4f}  "
           f"bias {final['bias']:.3f}  resolution {final['resolution']:.3f}  "
           f"frac_neg {final['frac_neg']:.3f}  m/E=0 anchors -> median {final['anchor_median']:.5f}")

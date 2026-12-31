@@ -51,7 +51,7 @@ def scan(base):
     files = sorted(glob.glob(os.path.join(base, "*", "*.npz")))
     if not files:
         raise SystemExit(f"[FATAL] no npz under {base}")
-    fidx, ridx, lab, ene, moe = [], [], [], [], []
+    fidx, ridx, lab, ene, moe, efr = [], [], [], [], [], []
     for i, f in enumerate(files):
         with np.load(f) as z:
             n = len(z["label"])
@@ -60,8 +60,10 @@ def scan(base):
             lab.append(z["label"])
             ene.append(z["energy"])
             moe.append(z["moe_true"])
+            efr.append(z["e_frac"])
     return (files, np.concatenate(fidx), np.concatenate(ridx),
-            np.concatenate(lab), np.concatenate(ene), np.concatenate(moe))
+            np.concatenate(lab), np.concatenate(ene), np.concatenate(moe),
+            np.concatenate(efr))
 
 
 def balance_in_energy(lab, ene, per_class, n_bins, rng):
@@ -202,6 +204,11 @@ def main() -> int:
                          "still needs the full merged regime: restricting its "
                          "diphoton class would stop it learning the most "
                          "collimated signals (M0p1 reaches m/E 0.0012).")
+    ap.add_argument("--reg-efrac-min", type=float, default=0.0,
+                    help="regressor only: minimum E(cluster)/E(gen a). The "
+                         "dump labels accept 0.7-1.3, so a cluster holding only "
+                         "the harder photon of an asymmetric decay carries the "
+                         "full mass as target; 0.9 removes most of them.")
     ap.add_argument("--reg-mono-frac", type=float, default=0.0,
                     help="regressor only: add single-photon clusters with "
                          "m/E = 0, as this fraction of the diphoton rows. They "
@@ -224,7 +231,7 @@ def main() -> int:
     rng = np.random.default_rng(args.seed)
 
     print(f"[build] scanning {args.base} ...")
-    files, fidx, ridx, lab, ene, moe = scan(args.base)
+    files, fidx, ridx, lab, ene, moe, efr = scan(args.base)
     # <base>/<tag>/<file>.npz -> tag, used to stratify the train/val split
     strata = {i: os.path.basename(os.path.dirname(f)) for i, f in enumerate(files)}
     print(f"[build] {len(files)} npz, {len(lab)} clusters "
@@ -272,6 +279,11 @@ def main() -> int:
     if lo > 0 or hi > 0:
         keep = np.isfinite(moe[di]) & (moe[di] > lo) & (moe[di] < hi)
         print(f"[build]   regressor window m/E in ({lo}, {hi}): "
+              f"{int(keep.sum())}/{len(di)} diphoton rows kept")
+        di = di[keep]
+    if args.reg_efrac_min > 0:
+        keep = efr[di] > args.reg_efrac_min
+        print(f"[build]   E(cluster)/E(gen a) > {args.reg_efrac_min}: "
               f"{int(keep.sum())}/{len(di)} diphoton rows kept")
         di = di[keep]
     sel_r = flatten_in_logmoe(di, moe, args.n_regressor, args.moe_bins, rng)

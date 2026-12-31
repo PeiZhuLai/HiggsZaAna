@@ -256,24 +256,14 @@ std::pair<int, float> MLPhotonProducer::FindNearest(Cluster C1, std::vector<Clus
 }
 
 math::PtEtaPhiMLorentzVector MLPhotonProducer::calculateLorentzVector(float moe, float energy, float eta, float phi, float zpv){
-	float R = 129.0;
-	float theta = 2.0 * std::atan(std::exp(-1.0 * std::abs(eta)));
-	int sign = eta >= 0 ? 1 : -1;
-	float z = R / std::tan(theta) * sign;
-	float zp = std::abs(zpv) + std::abs(z);
-	float thetaprime = std::atan(R / zp);
-	float etaprime = std::log(std::tan(thetaprime / 2.0));
+  // Direction from the primary vertex to the shower, taken on the ECAL barrel surface
+  const float R = 129.0;
+  const float etaprime = std::asinh(std::sinh(eta) - zpv / R);
 
-	if ((zpv < 0 && z >= 0) || (zpv >= 0 && z >= 0 && z > zpv) || (zpv < 0 && z < 0 && z >= zpv)) {
-		etaprime *= -1.0;
-	}
-
-  float m = moe*energy;
-  float p = std::sqrt(energy*energy - m*m);
-
-	float pt = p / std::cosh(etaprime);
-	math::PtEtaPhiMLorentzVector p4(pt, etaprime, phi, m);
-	return p4;
+  // m can be negative: the regressor is trained to m < 0 for single photons
+  const float m = moe * energy;
+  const float p = std::sqrt(std::max(energy * energy - m * m, 0.f));
+  return math::PtEtaPhiMLorentzVector(p / std::cosh(etaprime), etaprime, phi, m);
 }
 
 

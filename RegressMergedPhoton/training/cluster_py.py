@@ -266,18 +266,20 @@ def build_clusters(rh_ieta, rh_iphi, rh_eta, rh_phi, rh_energy,
 # Lorentz vector
 # --------------------------------------------------------------------------
 def calculate_lorentz_vector(moe: float, energy: float, eta: float, phi: float,
-                             zpv: float) -> dict:
+                             zpv: float, legacy_eta: bool = False) -> dict:
     """MLPhotonProducer::calculateLorentzVector -- corrects eta for the primary
-    vertex z assuming the shower sits on the ECAL barrel surface (R = 129 cm)."""
-    theta = 2.0 * math.atan(math.exp(-1.0 * abs(eta)))
-    sign = 1 if eta >= 0 else -1
-    z = ECAL_R / math.tan(theta) * sign
-    zp = abs(zpv) + abs(z)
-    thetaprime = math.atan(ECAL_R / zp)
-    etaprime = math.log(math.tan(thetaprime / 2.0))
+    vertex z assuming the shower sits on the ECAL barrel surface (R = 129 cm).
 
-    if (zpv < 0 and z >= 0) or (zpv >= 0 and z >= 0 and z > zpv) or (zpv < 0 and z < 0 and z >= zpv):
-        etaprime *= -1.0
+    legacy_eta reproduces the producer before the sign fix (|z| + |z_PV|), which
+    all MLNanoAOD made with the EXO-22-022, v3 and v4 models carries.
+    """
+    if legacy_eta:
+        z = ECAL_R * math.sinh(eta)
+        etaprime = math.asinh((abs(zpv) + abs(z)) / ECAL_R)
+        if not ((zpv < 0 and z >= 0) or (zpv >= 0 and z >= 0 and z > zpv) or (zpv < 0 and z < 0 and z >= zpv)):
+            etaprime = -etaprime
+    else:
+        etaprime = math.asinh(math.sinh(eta) - zpv / ECAL_R)
 
     m = moe * energy
     p = math.sqrt(max(energy * energy - m * m, 0.0))

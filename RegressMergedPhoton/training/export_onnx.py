@@ -35,23 +35,26 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from models import (ISIZE, MLPhotonClassifier, MLPhotonRegressor,  # noqa: E402
-                    MLPhotonRegressorLog, export_classifier, export_regressor)
+                    MLPhotonRegressorLinear, MLPhotonRegressorLog, export_classifier, export_regressor)
 
 
-def load_regressor(pt_path):
+def load_regressor(pt_path, linear=False):
     """Build whichever regressor head the checkpoint was trained with.
 
     train_regressor.py defaults to the log head, whose state_dict carries the
     extra `mu`/`sigma` buffers; the deployed head has neither. Picking the wrong
     class fails at load_state_dict, so decide from the checkpoint itself rather
-    than from a flag someone has to remember to pass.
+    than from a flag someone has to remember to pass. The linear head has the
+    same buffers as the log head, so that one cannot be told apart: --linear.
     """
     state = torch.load(pt_path, map_location="cpu")
     is_log = "mu" in state and "sigma" in state
-    model = MLPhotonRegressorLog() if is_log else MLPhotonRegressor()
+    if linear and not is_log:
+        raise SystemExit("--linear given, but the checkpoint has no mu/sigma")
+    model = (MLPhotonRegressorLinear() if linear else MLPhotonRegressorLog()) if is_log else MLPhotonRegressor()
     model.load_state_dict(state)
     model.eval()
-    print(f"  head: {'log (exp(raw*sigma+mu))' if is_log else 'deployed (LeakyReLU)'}"
+    print(f"  head: {'linear (raw*sigma+mu)' if linear else 'log (exp(raw*sigma+mu))' if is_log else 'deployed (LeakyReLU)'}"
           + (f"   mu={float(model.mu):.4f} sigma={float(model.sigma):.4f}" if is_log else ""))
     return model
 
@@ -109,6 +112,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--regressor-pt", default=None)
+    ap.add_argument("--linear", action="store_true", help="the regressor has a linear head (--head linear)")
     ap.add_argument("--classifier-pt", default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--npz", default=DEFAULT_NPZ, help="real clusters for the checks")
@@ -131,7 +135,7 @@ def main() -> int:
 
     if args.regressor_pt:
         print(f"\n=== regressor: {args.regressor_pt}")
-        model = load_regressor(args.regressor_pt)
+        model = load_regressor(args.regressor_pt, args.linear)
         path = os.path.join(args.out, "regressor.onnx")
         export_regressor(model, path)
         print(f"  wrote {path} ({os.path.getsize(path)} bytes)")
@@ -149,7 +153,8 @@ def main() -> int:
                 "img": tn[i:i+1].numpy(),
                 "eta": eta[i:i+1].reshape(1, 1)})[0]).reshape(-1)[0])
                 for i in range(len(img))])
-            d = np.max(np.abs(t_pred - o_pred) / np.maximum(np.abs(t_pred), 1e-6))
+            # the linear head crosses zero, where a pure relative difference is only rounding
+            d = np.max(np.abs(t_pred - o_pred) / np.maximum(np.abs(t_pred), 1e-3 if args.linear else 1e-6))
             print(f"  torch vs onnxruntime: max reldiff {d:.3e} "
                   f"-> {'PASS' if d <= RTOL else 'FAIL'}")
             ok_all &= d <= RTOL

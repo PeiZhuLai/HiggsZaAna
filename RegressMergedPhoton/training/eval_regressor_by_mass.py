@@ -20,8 +20,8 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from models import (MLPhotonRegressor, MLPhotonRegressorLog, build_from_onnx,  # noqa: E402
-                    load_onnx_weights)
+from models import (MLPhotonRegressor, MLPhotonRegressorLinear, MLPhotonRegressorLog,  # noqa: E402
+                    build_from_onnx, load_onnx_weights)
 from train_regressor import load_split  # noqa: E402
 
 
@@ -41,14 +41,14 @@ def sigma_eff(v, frac=0.683):
 def load(spec):
     name, rest = spec.split("=", 1)
     kind, path = rest.split(":", 1)
-    if kind == "log":
-        model = MLPhotonRegressorLog()
+    if kind in ("log", "linear"):
+        model = MLPhotonRegressorLog() if kind == "log" else MLPhotonRegressorLinear()
         model.load_state_dict(torch.load(path, map_location="cpu"))
     elif kind == "deployed":
         model = MLPhotonRegressor()
         load_onnx_weights(model, path)
     else:
-        raise SystemExit(f"unknown kind {kind} (log | deployed)")
+        raise SystemExit(f"unknown kind {kind} (log | linear | deployed)")
     return name, model
 
 
